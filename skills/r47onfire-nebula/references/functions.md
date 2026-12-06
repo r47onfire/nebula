@@ -97,7 +97,7 @@ parseToCST<R>(text: string, filename: Readonly<URL>, startIndex: number, startRu
 ## span
 
 ### `locationsEqual`
-Whether two (possibly undefined) Locations denote the same place.
+Whether two (possibly undefined) Spans denote the same place.
 ```ts
 locationsEqual(location1: Span | undefined, location2: Span | undefined): boolean
 ```

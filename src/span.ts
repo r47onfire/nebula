@@ -18,7 +18,7 @@ export class Span {
     }
 }
 
-/** Whether two (possibly undefined) {@link Location}s denote the same place. */
+/** Whether two (possibly undefined) {@link Span}s denote the same place. */
 export const locationsEqual = (
     location1: Span | undefined,
     location2: Span | undefined,
