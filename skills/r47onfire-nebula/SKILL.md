@@ -10,7 +10,7 @@ Packrat parser engine with left-recursion support, producing a round-trippable C
 
 ## Quick Reference
 
-74 exports (17 functions, 3 classes, 26 types, 1 enums, 27 constants) — see references/ for full API.
+85 exports (20 functions, 9 classes, 28 types, 1 enums, 27 constants) — see references/ for full API.
 
 ## Documentation
 

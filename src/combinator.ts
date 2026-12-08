@@ -225,6 +225,24 @@ export interface GrammarOpDef<N> {
     ) => CSTNode<any> | MatchFail;
     hashFields: readonly (readonly [field: keyof N, action: MixAction])[];
     describe: (node: N) => string;
+    /**
+     * The head of a node of this operation, used to select alternatives in
+     * grammar patches. Wrappers return their child's head (via `recurse`, the
+     * head computation itself); containers return their first element's. When
+     * absent, the node is its own head.
+     */
+    head?: (
+        node: N,
+        recurse: (
+            node: GrammarCombinator<any, any>,
+        ) => GrammarCombinator<any, any>,
+    ) => GrammarCombinator<any, any>;
+    /**
+     * Whether this node, acting as a head, matches a grammar-patch selector's
+     * payload text (a literal's pattern, one of a keyword's options, an
+     * operator symbol). When absent, the node matches no payload.
+     */
+    matchesPayload?: (node: N, payload: string) => boolean;
 }
 
 const singleChild = (n: GrammarCombinator<any, any>) => ({ child: n });
@@ -275,6 +293,9 @@ export const opDefs = {
                 : new MatchFail(i, 0, node as GrammarCombinator<any, any>);
         },
         hashFields: [["pattern", MixAction.Text]],
+        matchesPayload: (node, payload) =>
+            node.pattern === payload ||
+            (isArray(node.pattern) && node.pattern[0] === payload),
         describe: ({ pattern }) =>
             isArray(pattern)
                 ? "/" + pattern[0] + "/" + pattern[1]
@@ -312,6 +333,7 @@ export const opDefs = {
             ["tag", MixAction.Tag],
             ["options", MixAction.StringArray],
         ],
+        matchesPayload: (node, payload) => node.options.includes(payload),
         describe: ({ tag, options }) => "%" + tag + "=" + options.join("/"),
     },
 
@@ -362,6 +384,7 @@ export const opDefs = {
             ["sym", MixAction.String],
             ["tag", MixAction.Tag],
         ],
+        matchesPayload: (node, payload) => node.sym === payload,
         describe: ({ tag, sym }) => "~" + tag + "=" + stringify(sym),
     },
 
@@ -377,6 +400,7 @@ export const opDefs = {
                 : new CSTNode(cst.span, null, [cst], true);
         },
         hashFields: [["child", MixAction.Child]],
+        head: (node, recurse) => recurse(node.child),
         describe: ({ child }) => ";" + describeCombinator(child),
     },
 
@@ -395,6 +419,7 @@ export const opDefs = {
             return cst;
         },
         hashFields: [["child", MixAction.Child]],
+        head: (node, recurse) => recurse(node.child),
         describe: ({ child }) => describeCombinator(child),
     },
 
@@ -467,6 +492,7 @@ export const opDefs = {
             );
         },
         hashFields: [["child", MixAction.Child]],
+        head: (node, recurse) => recurse(node.child),
         describe: ({ child }) => describeCombinator(child),
     },
 
@@ -662,6 +688,7 @@ export const opDefs = {
             ["extend", MixAction.Boolean],
             ["body", MixAction.Child],
         ],
+        head: (node, recurse) => recurse(node.body),
         describe: ({ name, value, extend, body }) =>
             (extend ? "&+" : "&") +
             name +
@@ -745,6 +772,13 @@ export const opDefs = {
             ["items", MixAction.Children],
             ["separator", MixAction.AuxChild],
         ],
+        head: (node, recurse) => {
+            for (const item of node.items) {
+                const head = recurse(item);
+                if (head.op !== "nothing") return head;
+            }
+            return node as GrammarCombinator<any, any>;
+        },
         describe: ({ items, separator }) =>
             (separator ? describeCombinator(separator) + ".@(" : "(") +
             items.map((c) => describeCombinator(c)).join(" ") +
@@ -907,6 +941,10 @@ export const opDefs = {
             ["items", MixAction.Children],
             ["required", MixAction.Boolean],
         ],
+        head: (node, recurse) =>
+            node.items.length > 0
+                ? recurse(node.items[0]!)
+                : (node as GrammarCombinator<any, any>),
         describe: ({ items, required }) =>
             items.map((c) => describeCombinator(c)).join("") +
             (required ? "+" : "*"),
@@ -1024,6 +1062,7 @@ export const opDefs = {
             ["require2", MixAction.Boolean],
             ["trailing", MixAction.Boolean],
         ],
+        head: (node, recurse) => recurse(node.element),
         describe: ({ element, joiner, require2, trailing }) =>
             describeCombinator(joiner) +
             "." +
@@ -1093,6 +1132,7 @@ export const opDefs = {
             ["tag", MixAction.Tag],
             ["child", MixAction.Child],
         ],
+        head: (node, recurse) => recurse(node.child),
         describe: ({ tag, child }) =>
             "#" + tag + "=" + describeCombinator(child),
     },
@@ -1148,6 +1188,7 @@ export const opDefs = {
                   : cst;
         },
         hashFields: [["child", MixAction.Child]],
+        head: (node, recurse) => recurse(node.child),
         describe: ({ child }) => "(+" + describeCombinator(child) + ")",
     },
 
@@ -1163,6 +1204,7 @@ export const opDefs = {
                   : cst;
         },
         hashFields: [["child", MixAction.Child]],
+        head: (node, recurse) => recurse(node.child),
         describe: ({ child }) => "(=" + describeCombinator(child) + ")",
     },
 
@@ -1192,6 +1234,7 @@ export const opDefs = {
             return cst;
         },
         hashFields: [["child", MixAction.Child]],
+        head: (node, recurse) => recurse(node.child),
         describe: ({ child }) => "[" + describeCombinator(child) + "]",
     },
 

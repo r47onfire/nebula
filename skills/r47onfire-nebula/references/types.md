@@ -120,6 +120,13 @@ returns).
 - `call: (ctx: OpContext<any>, node: N, path: string, i: number, locals: Locals<any>, dynamics: Dynamics) => CSTNode<any> | MatchFail`
 - `hashFields: readonly (readonly [keyof N, MixAction])[]`
 - `describe: (node: N) => string`
+- `head: (node: N, recurse: (node: GrammarCombinator<any, any>) => GrammarCombinator<any, any>) => GrammarCombinator<any, any>` (optional) — The head of a node of this operation, used to select alternatives in
+grammar patches. Wrappers return their child's head (via `recurse`, the
+head computation itself); containers return their first element's. When
+absent, the node is its own head.
+- `matchesPayload: (node: N, payload: string) => boolean` (optional) — Whether this node, acting as a head, matches a grammar-patch selector's
+payload text (a literal's pattern, one of a keyword's options, an
+operator symbol). When absent, the node matches no payload.
 
 ### `OpDefs`
 The (weak) type of opDefs: every operation's definition, tied to its
@@ -200,6 +207,38 @@ LR) by `MemoLoc`. A caller may pass one in to reuse it across parses, but it
 must be cleared whenever the grammar changes.
 ```ts
 { [x in MemoLoc]: CSTNode<T> | MatchFail | LR<T> } & { __operators?: OpMemo; __donors?: WeakSet<CSTNode<T>> }
+```
+
+## patch
+
+### `AltSelector`
+Selects one alternative of a rule's main choice, for the alternative patch
+operations. A selector must match exactly one alternative (zero matches and
+multiple matches are both errors) so a patch can never silently land on the
+wrong alternative when the grammar shifts under it. (There is no merging of
+conflicting patches -- if two syntax extensions conflict, an error is
+thrown.)
+
+- `rule`: the alternative's head (see headOf) is a reference to the
+  named rule. Covers the common case of a choice between sub-rules.
+- `kind`: the alternative's own combinator operation, e.g. `"sequence"` or
+  `"joined"`. Covers structured alternatives, such as one arm of a precedence
+  construction.
+- `payload`: the alternative's head matches the given text (a literal's pattern
+  or regex source, one of a keyword's options, an operator symbol, etc.).
+  Covers choices between spellings.
+```ts
+{ rule: string } | { kind: string } | { payload: string }
+```
+
+### `PatchOp`
+One recorded grammar modification, in the Rats! style: a closed set of
+operations over rule definitions and the alternatives of a rule's main
+choice. Applying a list of operations to a grammar produces a new grammar and
+leaves the original untouched, so the same list can be applied again to
+another grammar.
+```ts
+{ op: "addRule"; name: R; entry: GrammarEntry<R, M> } | { op: "overrideRule"; name: R; entry: GrammarEntry<R, M> } | { op: "removeRule"; name: R } | { op: "overrideAttrs"; name: R; attrs: Partial<M> } | { op: "addAlt"; rule: R; body: GrammarCombinator<R, never>; target?: AltSelector; where?: "before" | "after" } | { op: "overrideAlt"; rule: R; target: AltSelector; body: GrammarCombinator<R, never> } | { op: "removeAlt"; rule: R; target: AltSelector } | { op: "insertAbove"; above: R; name: R; entry: GrammarEntry<R, M> }
 ```
 
 ## walk

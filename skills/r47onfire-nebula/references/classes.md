@@ -38,6 +38,58 @@ constructor(i: number, cut: number, expected: GrammarCombinator<any, any>): Matc
 - `cut: number` — Remaining cut depth (Infinity for die)
 - `expected: GrammarCombinator<any, any>` — The combinator that failed to match.
 
+## patch
+
+### `GrammarPatchError`
+A failed grammar patch operation, with the rule it failed on.
+*extends `Error`*
+```ts
+constructor(rule: string, selector?: AltSelector): GrammarPatchError
+```
+**Properties:**
+- `rule: string`
+- `selector: AltSelector` (optional)
+
+### `RuleExistsError`
+A failed grammar patch operation, with the rule it failed on.
+*extends `GrammarPatchError`*
+```ts
+constructor(rule: string, selector?: AltSelector): RuleExistsError
+```
+*Inherits 2 properties from `GrammarPatchError` — see [`GrammarPatchError`](../grammarpatcherror.md)*
+
+### `NoRuleError`
+A failed grammar patch operation, with the rule it failed on.
+*extends `GrammarPatchError`*
+```ts
+constructor(rule: string, selector?: AltSelector): NoRuleError
+```
+*Inherits 2 properties from `GrammarPatchError` — see [`GrammarPatchError`](../grammarpatcherror.md)*
+
+### `NoAltError`
+A failed grammar patch operation, with the rule it failed on.
+*extends `GrammarPatchError`*
+```ts
+constructor(rule: string, selector?: AltSelector): NoAltError
+```
+*Inherits 2 properties from `GrammarPatchError` — see [`GrammarPatchError`](../grammarpatcherror.md)*
+
+### `AmbiguousError`
+A failed grammar patch operation, with the rule it failed on.
+*extends `GrammarPatchError`*
+```ts
+constructor(rule: string, selector?: AltSelector): AmbiguousError
+```
+*Inherits 2 properties from `GrammarPatchError` — see [`GrammarPatchError`](../grammarpatcherror.md)*
+
+### `LastAltError`
+A failed grammar patch operation, with the rule it failed on.
+*extends `GrammarPatchError`*
+```ts
+constructor(rule: string, selector?: AltSelector): LastAltError
+```
+*Inherits 2 properties from `GrammarPatchError` — see [`GrammarPatchError`](../grammarpatcherror.md)*
+
 ## span
 
 ### `Span`
