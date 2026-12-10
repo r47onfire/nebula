@@ -35,7 +35,15 @@ export interface CompletionCollector {
     expected: Expected[];
     ruleStack: string[];
     /** Greater than zero while speculatively probing during error recovery. */
-    suppressed: number;
+    suppressingDepth: number;
+    /**
+     * How many error nodes recovery has inserted in the construct currently
+     * being parsed. While this is nonzero, nothing records, since continuations
+     * of a construct that only exists through error repair are guesses, and
+     * suggesting them would offer text that will still have the error
+     * recovery.
+     */
+    recovered: number;
 }
 
 /**

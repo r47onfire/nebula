@@ -115,8 +115,12 @@ export const parseToCST = <R extends string>(
         start: number,
         end: number,
         expected: GrammarCombinator<R, any>,
-    ): CSTNode<R> =>
-        new CSTNode(
+    ): CSTNode<R> => {
+        // recovery is repairing the construct being parsed: completions
+        // recorded from here on would be guesses (see CompletionCollector)
+        if (collector && collector.suppressingDepth === 0)
+            collector.recovered++;
+        return new CSTNode(
             ctx.createSpan(start, end),
             errorType,
             [],
@@ -125,6 +129,7 @@ export const parseToCST = <R extends string>(
             text.slice(start, end),
             expected,
         );
+    };
     const inCommittedScope = () => cutStack.some((f) => f[0] > 0);
     /**
      * Probe `node` at index `j`, restoring cut/LR state afterwards (probes are
@@ -139,9 +144,13 @@ export const parseToCST = <R extends string>(
     ): CSTNode<R> | null => {
         const savedCuts = snapshotCuts();
         const savedLR = lrStack;
-        if (collector) collector.suppressed++;
+        const savedRecovered = collector?.recovered ?? 0;
+        if (collector) collector.suppressingDepth++;
         const probe = applyRule(path, node, j, locals, dynamics);
-        if (collector) collector.suppressed--;
+        if (collector) {
+            collector.suppressingDepth--;
+            collector.recovered = savedRecovered;
+        }
         // restore cuts and LR stack
         restoreCuts(savedCuts);
         lrStack = savedLR;
@@ -421,8 +430,11 @@ export const parseToCST = <R extends string>(
  * {@link parseToCST} produces) plus every {@link Expected} recorded along the
  * way: terminals the remaining input is a prefix of, and named rules that were
  * expected where the input ran out or whose token matched right up to the end.
- * Turning those into completion candidates (filtering by prefix, asking
- * providers for rule contexts) is the host's job.
+ * Only branches that parsed the input cleanly up to the cursor record anything
+ * -- once error recovery has repaired a construct, its continuations are
+ * guesses and are not reported -- so every suggestion is text the grammar can
+ * actually accept next. Turning those into completion candidates (filtering by
+ * prefix, asking providers for rule contexts) is the host's job.
  *
  * There is no memo option because results that failed only because the input
  * ended must never be reused once more text exists. For the same reason, token
@@ -441,7 +453,8 @@ export const parsePartial = <R extends string>(
     const collector: CompletionCollector = {
         expected: [],
         ruleStack: [],
-        suppressed: 0,
+        suppressingDepth: 0,
+        recovered: 0,
     };
     const cst = parseToCST(
         text,
@@ -471,6 +484,51 @@ export const parsePartial = <R extends string>(
         return true;
     });
     return { cst, expected };
+};
+
+/**
+ * Would inserting `insert` at `from` (replacing the prefix typed so far) match
+ * the grammar? Checked by actually parsing the result with each suffix option; the insertion counts if some
+ * completion of the text parses with the inserted span consumed and no error
+ * node overlapping it.
+ *
+ * {@link parsePartial}'s own suggestions are already filtered to branches that
+ * parsed the input cleanly, so this is mainly for validating host-supplied
+ * candidates (names from a registry, say) before offering them. It costs a few
+ * parses of the text, so apply it to the candidates that survive prefix
+ * filtering, not to a whole registry. `placeholder` must be a token the grammar
+ * accepts where a name-like thing goes.
+ */
+export const wouldComplete = <R extends string>(
+    text: string,
+    filename: Readonly<URL>,
+    startRule: R,
+    grammar: Grammar<R>,
+    recoverNodeType: R,
+    from: number,
+    insert: string,
+    suffixes: string[],
+    errorType: R = "BAD" as any,
+): boolean => {
+    const hasErrorOverlapping = (node: CSTNode<R>): boolean =>
+        (node.type === errorType &&
+            node.span.begin < from + insert.length &&
+            node.span.end > from) ||
+        (node.children?.some(hasErrorOverlapping) ?? false);
+    for (const suffix of suffixes) {
+        const cst = parseToCST(
+            text.slice(0, from) + insert + suffix,
+            filename,
+            0,
+            startRule,
+            grammar,
+            recoverNodeType,
+            errorType,
+        );
+        if (cst.span.end >= from + insert.length && !hasErrorOverlapping(cst))
+            return true;
+    }
+    return false;
 };
 
 /**

@@ -9,6 +9,7 @@ import {
     op,
     opt,
     parsePartial,
+    wouldComplete,
     regex,
     rule,
     seq,
@@ -100,4 +101,50 @@ test("genuine mismatch", () => {
     const expected = partial("givex");
     expect(has(expected, "keyword", "give", "givex")).toBeFalse();
     expect(expected.filter((e) => e.prefix === "givex")).toBeEmpty();
+});
+
+describe("suggestions are never wrong", () => {
+    // a list of comparisons: after a separator, "<" cannot follow, even
+    // though error repair of the unclosed list makes it look reachable
+    const listGrammar = defineGrammar({
+        main: {
+            def: seq(
+                lit("["),
+                joined(lit(","), rule("expr"), false, true),
+                lit("]"),
+            ),
+        },
+        expr: {
+            def: alt(
+                joined(seq(lit("<")), rule("name"), true, false),
+                rule("name"),
+            ),
+        },
+        name: { def: regex(/[a-z]+/) },
+    });
+    const listPartial = (text: string) =>
+        parsePartial(text, T, "main", listGrammar, "main").expected;
+
+    test("[a,", () => {
+        expect(has(listPartial("[a,"), "literal", "<", "")).toBeFalse();
+        expect(has(listPartial("[a,"), "rule", "name", "")).toBeTrue();
+        expect(has(listPartial("[a"), "literal", "<", "")).toBeTrue();
+    });
+
+    test("test parse", () => {
+        const check = (text: string, insert: string) =>
+            wouldComplete(
+                text,
+                T,
+                "main",
+                listGrammar,
+                "main",
+                text.length,
+                insert,
+                ["bob", "bob)", "bob]", "bob end"],
+            );
+        expect(check("[a,", "<")).toBeFalse();
+        expect(check("[a", "<")).toBeTrue();
+        expect(check("[a,", "bob")).toBeTrue();
+    });
 });

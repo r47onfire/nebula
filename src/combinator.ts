@@ -257,7 +257,8 @@ const recordExpected = (
     expected: Omit<Expected, "rulePath">,
 ) => {
     const collector = ctx.collector;
-    if (!collector || collector.suppressed > 0) return;
+    if (!collector || collector.suppressingDepth > 0 || collector.recovered > 0)
+        return;
     collector.expected.push({
         ...expected,
         rulePath: [...collector.ruleStack],
@@ -293,6 +294,29 @@ const recordRuleContext = (ctx: OpContext<any>, prefix: string, i: number) => {
         recordExpected(ctx, { kind: "rule", rule, prefix, from: i });
 };
 
+/** Whether a CST subtree contains an error-recovery node. Memoized per node. */
+const errorCache = new WeakMap<CSTNode<any>, boolean>();
+const containsError = (node: CSTNode<any>): boolean =>
+    errorCache.getOrInsertComputed(
+        node,
+        () =>
+            node.errorExpected !== undefined ||
+            node.children.some(containsError),
+    );
+
+/**
+ * Note that a construct has consumed a child: if the child only matched through
+ * error repair, what follows in this construct is a guess and must not record
+ * completions. (Checking the consumed node, rather than only counting error
+ * nodes as they are created, also catches repaired nodes that were computed
+ * during a recovery probe and later recalled from the memo.)
+ */
+const noteConsumed = (ctx: OpContext<any>, node: CSTNode<any>) => {
+    const collector = ctx.collector;
+    if (collector && collector.suppressingDepth === 0 && containsError(node))
+        collector.recovered++;
+};
+
 /**
  * Attempt a combinator at the end of the input purely so the completion
  * collector records what could come next, discarding the result. For the places
@@ -309,7 +333,8 @@ const attemptForCompletions = (
     dynamics: Dynamics,
 ) => {
     const collector = ctx.collector;
-    if (!collector || collector.suppressed > 0) return;
+    if (!collector || collector.suppressingDepth > 0 || collector.recovered > 0)
+        return;
     const savedCuts = ctx.snapshotCuts();
     ctx.applyRule(path, node, i, locals, dynamics);
     ctx.restoreCuts(savedCuts);
@@ -819,6 +844,7 @@ export const opDefs = {
                     } else {
                         children.push(sepThing);
                         i = sepThing.span.end;
+                        noteConsumed(ctx, sepThing);
                     }
                 }
                 const child = items[j]!;
@@ -852,6 +878,7 @@ export const opDefs = {
                 }
                 children.push(thisMatch);
                 i = thisMatch.span.end;
+                noteConsumed(ctx, thisMatch);
             }
             return new CSTNode(ctx.createSpan(start, i), null, children);
         },
@@ -885,8 +912,17 @@ export const opDefs = {
                 len = items.length;
             const options: CSTNode<any>[] = [];
             let furthestFail: MatchFail | undefined;
+            // completion recording: each branch starts from the recovery
+            // state at entry, and the winning branch's state propagates, so
+            // a branch that only matched through error repair silences
+            // recordings in what follows it, without silencing its siblings
+            const collector = ctx.collector;
+            const recoveredAtEntry = collector?.recovered ?? 0;
+            let winner: CSTNode<any> | undefined;
+            let winnerRecovered = recoveredAtEntry;
             for (let j = 0; j < len; j++) {
                 const depthBefore = ctx.cutDepth();
+                if (collector) collector.recovered = recoveredAtEntry;
                 const thisMatch = ctx.applyRule(
                     path + "/" + j,
                     items[j]!,
@@ -915,16 +951,26 @@ export const opDefs = {
                         thisMatch.expected,
                     );
                 }
+                noteConsumed(ctx, thisMatch);
                 // A cut inside a successful alternative commits the choice:
                 // return it now instead of letting a later, longer alternative win.
                 // Alternatively, if we're intended to return the first one, do that.
                 if (ctx.cutDepth() > depthBefore || first) return thisMatch;
                 options.push(thisMatch);
+                if (!winner || thisMatch.span.end > winner.span.end) {
+                    winner = thisMatch;
+                    winnerRecovered = collector?.recovered ?? 0;
+                }
             }
-            return options.length < 1
-                ? (furthestFail ??
-                      new MatchFail(i, 0, node as GrammarCombinator<any, any>))
-                : options.reduce((a, b) => (b.span.end > a.span.end ? b : a));
+            if (collector)
+                collector.recovered = winner
+                    ? winnerRecovered
+                    : recoveredAtEntry;
+            return (
+                winner ??
+                furthestFail ??
+                new MatchFail(i, 0, node as GrammarCombinator<any, any>)
+            );
         },
         hashFields: [
             ["options", MixAction.Children],
@@ -971,8 +1017,12 @@ export const opDefs = {
             const start = i;
             const children: CSTNode<any>[] = [];
             const len = nodes.length;
+            // an error in one item does not silence completions in the next
+            const recoveredAtEntry = ctx.collector?.recovered ?? 0;
             if (len > 0) {
                 for (let count = 0; ; count++) {
+                    if (ctx.collector)
+                        ctx.collector.recovered = recoveredAtEntry;
                     if (i >= ctx.text.length) {
                         // oh no
                         attemptForCompletions(
@@ -1067,12 +1117,18 @@ export const opDefs = {
             const children: CSTNode<any>[] = [];
             const minimum = require2 ? 3 : 1; // children interleave elements and separators: two elements are 3 children
             let lastWasSep = false;
+            // an error in one element does not silence completions in the
+            // next, but it does silence continuations of that same element:
+            // restore the recovery state only when a new element begins
+            const recoveredAtEntry = ctx.collector?.recovered ?? 0;
             for (;;) {
                 if (i >= ctx.text.length) {
                     // whatever would come next -- an element after a
                     // separator, a separator after an element -- is a
                     // completion context
-                    if (children.length === 0 || lastWasSep)
+                    if (children.length === 0 || lastWasSep) {
+                        if (ctx.collector)
+                            ctx.collector.recovered = recoveredAtEntry;
                         attemptForCompletions(
                             ctx,
                             path + "/e",
@@ -1081,7 +1137,7 @@ export const opDefs = {
                             locals,
                             dynamics,
                         );
-                    else
+                    } else
                         attemptForCompletions(
                             ctx,
                             path + "/s",
@@ -1095,6 +1151,7 @@ export const opDefs = {
                         return new MatchFail(i, 0, elemRule);
                     break;
                 }
+                if (ctx.collector) ctx.collector.recovered = recoveredAtEntry;
                 const elem = ctx.applyRule(
                     path + "/e",
                     elemRule,
@@ -1133,6 +1190,7 @@ export const opDefs = {
                 children.push(elem);
                 i = elem.span.end;
                 lastWasSep = false;
+                noteConsumed(ctx, elem);
                 const s = ctx.applyRule(
                     path + "/s",
                     sepRule,
