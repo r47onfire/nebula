@@ -1,9 +1,42 @@
 import { Dynamics, GrammarCombinator, Locals } from "./combinator";
-import { MatchFail } from "./parseToCST";
+import { MatchFail, type parsePartial } from "./parseToCST";
 import { CSTNode } from "./cst";
 import { Grammar } from "./grammar";
 import { Memo } from "./parseToCST";
 import { Span } from "./span";
+
+/**
+ * One thing that could come next at the end of a truncated parse, recorded by a
+ * {@link CompletionCollector} during {@link parsePartial}: a terminal the
+ * remaining input is a prefix of, or a named rule that was expected where the
+ * input ran out (or whose token matched right up to the end, so it could still
+ * grow).
+ */
+export interface Expected {
+    kind: "keyword" | "literal" | "opsym" | "rule";
+    /** For keyword/literal/opsym: the full text a completion would insert. */
+    insert?: string;
+    /** For rule: the innermost named rule that was expected. */
+    rule?: string;
+    /** The already-typed text this would complete. */
+    prefix: string;
+    /** Index where the prefix starts: the span a completion replaces. */
+    from: number;
+    /** Named rules enclosing the attempt, outermost first. */
+    rulePath: readonly string[];
+}
+
+/**
+ * Collects {@link Expected} entries during a truncated parse. The terminal
+ * operations record into it; the rule operation maintains the rule stack.
+ * Absent during ordinary parses.
+ */
+export interface CompletionCollector {
+    expected: Expected[];
+    ruleStack: string[];
+    /** Greater than zero while speculatively probing during error recovery. */
+    suppressed: number;
+}
 
 /**
  * The services an operation's `call` needs from the parser: the input, the
@@ -14,6 +47,8 @@ export interface OpContext<R extends string> {
     readonly text: string;
     readonly memo: Memo<R>;
     readonly grammar: Grammar<R>;
+    /** Present only during a truncated (completion) parse. */
+    readonly collector?: CompletionCollector;
     /**
      * Create a span for the given index
      *

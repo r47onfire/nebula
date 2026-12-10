@@ -155,6 +155,29 @@ be confused with a sequential child
 
 ## context
 
+### `Expected`
+One thing that could come next at the end of a truncated parse, recorded by a
+CompletionCollector during parsePartial: a terminal the
+remaining input is a prefix of, or a named rule that was expected where the
+input ran out (or whose token matched right up to the end, so it could still
+grow).
+**Properties:**
+- `kind: "literal" | "keyword" | "opsym" | "rule"`
+- `insert: string` (optional) — For keyword/literal/opsym: the full text a completion would insert.
+- `rule: string` (optional) — For rule: the innermost named rule that was expected.
+- `prefix: string` — The already-typed text this would complete.
+- `from: number` — Index where the prefix starts: the span a completion replaces.
+- `rulePath: readonly string[]` — Named rules enclosing the attempt, outermost first.
+
+### `CompletionCollector`
+Collects Expected entries during a truncated parse. The terminal
+operations record into it; the rule operation maintains the rule stack.
+Absent during ordinary parses.
+**Properties:**
+- `expected: Expected[]`
+- `ruleStack: string[]`
+- `suppressed: number` — Greater than zero while speculatively probing during error recovery.
+
 ### `OpContext`
 The services an operation's `call` needs from the parser: the input, the
 grammar, the memoizing entry point for sub-parses, error recovery, and the
@@ -163,6 +186,7 @@ cut bookkeeping. Provided by `parseToCST`; see there for what each one does.
 - `text: string`
 - `memo: Memo<R>`
 - `grammar: Grammar<R>`
+- `collector: CompletionCollector` (optional) — Present only during a truncated (completion) parse.
 
 ## grammar
 

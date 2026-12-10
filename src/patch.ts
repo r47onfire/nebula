@@ -91,9 +91,7 @@ export class NoAltError extends GrammarPatchError {}
 export class AmbiguousError extends GrammarPatchError {}
 export class LastAltError extends GrammarPatchError {}
 
-/**
- * The combinator a construct effectively starts with.
- */
+/** The combinator a construct effectively starts with. */
 export const headOf = (node: AnyCombinator): AnyCombinator => {
     const def = opDefs[node.op] as { head?: unknown };
     return typeof def.head === "function"

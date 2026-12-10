@@ -81,7 +81,7 @@ formatTrace(span: Span, message: string, getSource: (url: URL) => string): strin
 Parse text into a CST. The CST may contain error nodes if there were syntax
 errors.
 ```ts
-parseToCST<R>(text: string, filename: Readonly<URL>, startIndex: number, startRule: R, grammar: Grammar<R>, recoverNodeType: R, errorType: R, memo: Memo<R>): CSTNode<R>
+parseToCST<R>(text: string, filename: Readonly<URL>, startIndex: number, startRule: R, grammar: Grammar<R>, recoverNodeType: R, errorType: R, memo: Memo<R>, collector?: CompletionCollector): CSTNode<R>
 ```
 **Parameters:**
 - `text: string`
@@ -92,14 +92,39 @@ parseToCST<R>(text: string, filename: Readonly<URL>, startIndex: number, startRu
 - `recoverNodeType: R`
 - `errorType: R` — default: `...`
 - `memo: Memo<R>` — default: `{}`
+- `collector: CompletionCollector` (optional)
 **Returns:** `CSTNode<R>`
+
+### `parsePartial`
+Parse truncated text -- everything up to the cursor -- for completions.
+Returns the best-effort CST of what was typed (error nodes and all, as
+parseToCST produces) plus every Expected recorded along the
+way: terminals the remaining input is a prefix of, and named rules that were
+expected where the input ran out or whose token matched right up to the end.
+Turning those into completion candidates (filtering by prefix, asking
+providers for rule contexts) is the host's job.
+
+There is no memo option because results that failed only because the input
+ended must never be reused once more text exists. For the same reason, token
+rules in a completion-facing grammar should match every prefix of a valid
+token, so a half-typed token matches up to the end and its rule is reported,
+instead of failing outright and reporting nothing.
+```ts
+parsePartial<R>(text: string, filename: Readonly<URL>, startRule: R, grammar: Grammar<R>, recoverNodeType: R, errorType: R): { cst: CSTNode<R>; expected: Expected[] }
+```
+**Parameters:**
+- `text: string`
+- `filename: Readonly<URL>`
+- `startRule: R`
+- `grammar: Grammar<R>`
+- `recoverNodeType: R`
+- `errorType: R` — default: `...`
+**Returns:** `{ cst: CSTNode<R>; expected: Expected[] }`
 
 ## patch
 
 ### `headOf`
-The combinator a construct effectively starts with, as defined by the
-operations' `head` definitions in opDefs: wrappers are seen through,
-containers contribute their first element.
+The combinator a construct effectively starts with.
 ```ts
 headOf(node: AnyCombinator): AnyCombinator
 ```
@@ -109,8 +134,6 @@ headOf(node: AnyCombinator): AnyCombinator
 
 ### `mapCombinator`
 Rebuild a combinator tree, applying `fn` to every node, children first.
-Implemented as a walkCombinator fold: fields the walk does not cover
-are carried over from the original node untouched.
 ```ts
 mapCombinator(node: AnyCombinator, fn: (node: AnyCombinator) => AnyCombinator): AnyCombinator
 ```
@@ -121,11 +144,11 @@ mapCombinator(node: AnyCombinator, fn: (node: AnyCombinator) => AnyCombinator): 
 
 ### `applyGrammarPatches`
 Apply a list of patch operations to a grammar, in order, producing a new
-grammar. The input grammar and its entries are never mutated, so a list can
-be applied any number of times. An operation whose precondition fails (a
-duplicate definition, a missing rule, a selector that does not pick exactly
-one alternative) throws a GrammarPatchError, and no grammar is
-produced at all.
+grammar. The input grammar and its entries are never mutated.
+
+An operation whose precondition fails (a duplicate definition, a missing
+rule, a selector that does not pick exactly one alternative) throws a
+GrammarPatchError rather than guessing.
 ```ts
 applyGrammarPatches<R, M>(grammar: Grammar<R, M>, ops: readonly PatchOp<string, M>[]): Grammar<R, M>
 ```

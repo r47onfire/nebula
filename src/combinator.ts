@@ -3,7 +3,7 @@ import { stringify } from "lib0/json";
 import { max } from "lib0/math";
 import { freeze } from "lib0/object";
 import { ambient, bind, nothing, param, rule, seq } from "./combinatorFactory";
-import { OpContext } from "./context";
+import { Expected, OpContext } from "./context";
 import { CSTNode } from "./cst";
 import { MatchFail } from "./parseToCST";
 import { serializeResolved, walkCombinator } from "./walk/combinator";
@@ -248,6 +248,74 @@ export interface GrammarOpDef<N> {
 const singleChild = (n: GrammarCombinator<any, any>) => ({ child: n });
 
 /**
+ * Record one {@link Expected} into the completion collector, if this is a
+ * truncated parse and recording is not suppressed (error-recovery probes are
+ * speculative and must not record).
+ */
+const recordExpected = (
+    ctx: OpContext<any>,
+    expected: Omit<Expected, "rulePath">,
+) => {
+    const collector = ctx.collector;
+    if (!collector || collector.suppressed > 0) return;
+    collector.expected.push({
+        ...expected,
+        rulePath: [...collector.ruleStack],
+    });
+};
+
+/**
+ * Record a fixed-text terminal (a string literal, a keyword option, an operator
+ * symbol) that the remaining input is a proper prefix of (and is thus a
+ * completion candidate for). A failure on a genuine mismatch before the end
+ * records nothing.
+ */
+const recordFixed = (
+    ctx: OpContext<any>,
+    kind: Expected["kind"],
+    insert: string,
+    i: number,
+) => {
+    const remaining = ctx.text.slice(i);
+    if (remaining.length < insert.length && insert.startsWith(remaining))
+        recordExpected(ctx, { kind, insert, prefix: remaining, from: i });
+};
+
+/**
+ * Record the innermost named rule as a completion context: a regex token inside
+ * it matched right up to the end of the input (so it could still grow; `prefix`
+ * is the matched text), or was expected where the input ran out (`prefix` is
+ * empty).
+ */
+const recordRuleContext = (ctx: OpContext<any>, prefix: string, i: number) => {
+    const rule = ctx.collector?.ruleStack.at(-1);
+    if (rule !== undefined)
+        recordExpected(ctx, { kind: "rule", rule, prefix, from: i });
+};
+
+/**
+ * Attempt a combinator at the end of the input purely so the completion
+ * collector records what could come next, discarding the result. For the places
+ * that short-circuit at EOF without attempting what would come next (repeat,
+ * joined), without this, the next element of a list is never attempted at the
+ * cursor and completions inside lists come up empty.
+ */
+const attemptForCompletions = (
+    ctx: OpContext<any>,
+    path: string,
+    node: GrammarCombinator<any, any>,
+    i: number,
+    locals: Locals<any>,
+    dynamics: Dynamics,
+) => {
+    const collector = ctx.collector;
+    if (!collector || collector.suppressed > 0) return;
+    const savedCuts = ctx.snapshotCuts();
+    ctx.applyRule(path, node, i, locals, dynamics);
+    ctx.restoreCuts(savedCuts);
+};
+
+/**
  * The (weak) type of {@link opDefs}: every operation's definition, tied to its
  * declared node shape in {@link OpNodeShapes}.
  */
@@ -270,27 +338,37 @@ export const opDefs = {
                 const re = new RegExp(pattern[0], pattern[1] + "y");
                 re.lastIndex = i;
                 const match = re.exec(ctx.text);
-                return match
-                    ? new CSTNode(
-                          ctx.createSpan(i, i + match[0].length),
-                          null,
-                          [],
-                          false,
-                          null,
-                          match[0],
-                      )
-                    : new MatchFail(i, 0, node as GrammarCombinator<any, any>);
+                if (match) {
+                    // a token that matched right up to the end of the input
+                    // could still grow: its rule is a completion context
+                    if (
+                        match[0].length > 0 &&
+                        i + match[0].length === ctx.text.length
+                    )
+                        recordRuleContext(ctx, match[0], i);
+                    return new CSTNode(
+                        ctx.createSpan(i, i + match[0].length),
+                        null,
+                        [],
+                        false,
+                        null,
+                        match[0],
+                    );
+                }
+                if (i === ctx.text.length) recordRuleContext(ctx, "", i);
+                return new MatchFail(i, 0, node as GrammarCombinator<any, any>);
             }
-            return ctx.text.startsWith(pattern, i)
-                ? new CSTNode(
-                      ctx.createSpan(i, i + pattern.length),
-                      null,
-                      [],
-                      false,
-                      null,
-                      pattern,
-                  )
-                : new MatchFail(i, 0, node as GrammarCombinator<any, any>);
+            if (ctx.text.startsWith(pattern, i))
+                return new CSTNode(
+                    ctx.createSpan(i, i + pattern.length),
+                    null,
+                    [],
+                    false,
+                    null,
+                    pattern,
+                );
+            recordFixed(ctx, "literal", pattern, i);
+            return new MatchFail(i, 0, node as GrammarCombinator<any, any>);
         },
         hashFields: [["pattern", MixAction.Text]],
         matchesPayload: (node, payload) =>
@@ -318,16 +396,20 @@ export const opDefs = {
             );
             re.lastIndex = i;
             const match = re.exec(ctx.text);
-            return match
-                ? new CSTNode(
-                      ctx.createSpan(i, i + match[0].length),
-                      null,
-                      [],
-                      true,
-                      tag,
-                      match[0],
-                  )
-                : new MatchFail(i, 0, node as GrammarCombinator<any, any>);
+            if (match)
+                return new CSTNode(
+                    ctx.createSpan(i, i + match[0].length),
+                    null,
+                    [],
+                    true,
+                    tag,
+                    match[0],
+                );
+            // a keyword can only complete here if it could start here
+            if (!(i > 0 && /\w/.test(ctx.text[i - 1]!)))
+                for (const option of options)
+                    recordFixed(ctx, "keyword", option, i);
+            return new MatchFail(i, 0, node as GrammarCombinator<any, any>);
         },
         hashFields: [
             ["tag", MixAction.Tag],
@@ -368,17 +450,20 @@ export const opDefs = {
                 return memo;
             })());
             const { sym, tag } = node;
-            return ctx.text.startsWith(sym, i) &&
+            if (
+                ctx.text.startsWith(sym, i) &&
                 memo[sym]!.every((s) => !ctx.text.startsWith(s, i + sym.length))
-                ? new CSTNode(
-                      ctx.createSpan(i, i + sym.length),
-                      null,
-                      [],
-                      true,
-                      tag,
-                      sym,
-                  )
-                : new MatchFail(i, 0, node as GrammarCombinator<any, any>);
+            )
+                return new CSTNode(
+                    ctx.createSpan(i, i + sym.length),
+                    null,
+                    [],
+                    true,
+                    tag,
+                    sym,
+                );
+            recordFixed(ctx, "opsym", sym, i);
+            return new MatchFail(i, 0, node as GrammarCombinator<any, any>);
         },
         hashFields: [
             ["sym", MixAction.String],
@@ -537,7 +622,9 @@ export const opDefs = {
                     );
             }
             ctx.pushCutFrame();
+            ctx.collector?.ruleStack.push(name);
             const cst = ctx.applyRule(bodyPath, def, i, bodyLocals, dynamics);
+            ctx.collector?.ruleStack.pop();
             const frameDepth = ctx.popCutFrame();
             if (cst instanceof MatchFail) {
                 const d = max(cst.cut, frameDepth);
@@ -888,6 +975,14 @@ export const opDefs = {
                 for (let count = 0; ; count++) {
                     if (i >= ctx.text.length) {
                         // oh no
+                        attemptForCompletions(
+                            ctx,
+                            path + "/*",
+                            nodes[count % len]!,
+                            i,
+                            locals,
+                            dynamics,
+                        );
                         if (required && count < 1)
                             return new MatchFail(i, 0, nodes[0]!);
                         break;
@@ -974,6 +1069,27 @@ export const opDefs = {
             let lastWasSep = false;
             for (;;) {
                 if (i >= ctx.text.length) {
+                    // whatever would come next -- an element after a
+                    // separator, a separator after an element -- is a
+                    // completion context
+                    if (children.length === 0 || lastWasSep)
+                        attemptForCompletions(
+                            ctx,
+                            path + "/e",
+                            elemRule,
+                            i,
+                            locals,
+                            dynamics,
+                        );
+                    else
+                        attemptForCompletions(
+                            ctx,
+                            path + "/s",
+                            sepRule,
+                            i,
+                            locals,
+                            dynamics,
+                        );
                     // at EOF don't allow a trailing separator unless trailing sep is allowed in general
                     if (children.length < minimum || (!trailing && lastWasSep))
                         return new MatchFail(i, 0, elemRule);

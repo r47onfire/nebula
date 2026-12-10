@@ -9,7 +9,7 @@ import {
     OpMemo,
 } from "./combinator";
 import { die, rule } from "./combinatorFactory";
-import { OpContext } from "./context";
+import { CompletionCollector, Expected, OpContext } from "./context";
 import { CSTNode } from "./cst";
 import { Grammar } from "./grammar";
 import { Span } from "./span";
@@ -95,6 +95,7 @@ export const parseToCST = <R extends string>(
     recoverNodeType: R,
     errorType: R = "BAD" as any,
     memo: Memo<R> = {},
+    collector?: CompletionCollector,
 ): CSTNode<R> => {
     const heads: (Head | undefined)[] = [];
     let lrStack: LR<R> | undefined;
@@ -138,7 +139,9 @@ export const parseToCST = <R extends string>(
     ): CSTNode<R> | null => {
         const savedCuts = snapshotCuts();
         const savedLR = lrStack;
+        if (collector) collector.suppressed++;
         const probe = applyRule(path, node, j, locals, dynamics);
+        if (collector) collector.suppressed--;
         // restore cuts and LR stack
         restoreCuts(savedCuts);
         lrStack = savedLR;
@@ -350,6 +353,7 @@ export const parseToCST = <R extends string>(
      */
     const ctx: OpContext<R> = {
         text,
+        collector,
         createSpan(begin, end) {
             const { 0: startLine, 1: startCol } = locate(begin);
             const { 0: endLine, 1: endCol } = locate(end);
@@ -409,6 +413,64 @@ export const parseToCST = <R extends string>(
         return new CSTNode(ctx.createSpan(startIndex, end), null, children);
     }
     return ans;
+};
+
+/**
+ * Parse truncated text -- everything up to the cursor -- for completions.
+ * Returns the best-effort CST of what was typed (error nodes and all, as
+ * {@link parseToCST} produces) plus every {@link Expected} recorded along the
+ * way: terminals the remaining input is a prefix of, and named rules that were
+ * expected where the input ran out or whose token matched right up to the end.
+ * Turning those into completion candidates (filtering by prefix, asking
+ * providers for rule contexts) is the host's job.
+ *
+ * There is no memo option because results that failed only because the input
+ * ended must never be reused once more text exists. For the same reason, token
+ * rules in a completion-facing grammar should match every prefix of a valid
+ * token, so a half-typed token matches up to the end and its rule is reported,
+ * instead of failing outright and reporting nothing.
+ */
+export const parsePartial = <R extends string>(
+    text: string,
+    filename: Readonly<URL>,
+    startRule: R,
+    grammar: Grammar<R>,
+    recoverNodeType: R,
+    errorType: R = "BAD" as any,
+): { cst: CSTNode<R>; expected: Expected[] } => {
+    const collector: CompletionCollector = {
+        expected: [],
+        ruleStack: [],
+        suppressed: 0,
+    };
+    const cst = parseToCST(
+        text,
+        filename,
+        0,
+        startRule,
+        grammar,
+        recoverNodeType,
+        errorType,
+        {},
+        collector,
+    );
+    // the same attempt is often made several times (alternatives,
+    // left-recursion growth passes); report each distinct one once
+    const seen = new Set<string>();
+    const expected = collector.expected.filter((e) => {
+        const key = [
+            e.kind,
+            e.insert ?? "",
+            e.rule ?? "",
+            e.from,
+            e.prefix,
+            e.rulePath.join("/"),
+        ].join("\0");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+    return { cst, expected };
 };
 
 /**
