@@ -488,9 +488,9 @@ export const parsePartial = <R extends string>(
 
 /**
  * Would inserting `insert` at `from` (replacing the prefix typed so far) match
- * the grammar? Checked by actually parsing the result with each suffix option; the insertion counts if some
- * completion of the text parses with the inserted span consumed and no error
- * node overlapping it.
+ * the grammar? Checked by actually parsing the result with each suffix option;
+ * the insertion counts if some completion of the text parses with the inserted
+ * span consumed and no error node overlapping it.
  *
  * {@link parsePartial}'s own suggestions are already filtered to branches that
  * parsed the input cleanly, so this is mainly for validating host-supplied

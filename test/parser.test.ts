@@ -370,7 +370,7 @@ describe("name adoption", () => {
         // the operator's spelling stays in the tree as an ignored leaf, so
         // the leaves still reproduce the source exactly
         expect(cst.children[1]!.text).toBe("+");
-        expect(cst.children[1]!.ignored).toBe(true);
+        expect(cst.children[1]!.ignored).toBeTrue();
         expect(leafText(cst)).toBe("1+2");
     });
 
@@ -447,7 +447,7 @@ describe("name adoption", () => {
         const cst = parseToCST("+x", T, 0, "main", plain, "exprs");
         const add = cst.children[0]!.children[0]!;
         expect(add.type).toBe("add");
-        expect(add.ignored).toBe(false);
+        expect(add.ignored).toBeFalse();
     });
 });
 

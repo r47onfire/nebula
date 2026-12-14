@@ -169,7 +169,7 @@ describe("rule operations", () => {
         const patched = applyGrammarPatches(g, [
             { op: "overrideAttrs", name: "a", attrs: { flag: true } },
         ]);
-        expect(patched.a!.flag).toBe(true);
+        expect(patched.a!.flag).toBeTrue();
         expect(patched.a!.def).toBe(g.a!.def);
     });
 });

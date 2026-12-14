@@ -10,7 +10,7 @@ Packrat parser engine with left-recursion support, producing a round-trippable C
 
 ## Quick Reference
 
-88 exports (21 functions, 9 classes, 30 types, 1 enums, 27 constants) — see references/ for full API.
+89 exports (47 functions, 9 classes, 30 types, 1 enums, 2 constants) — see references/ for full API.
 
 ## Documentation
 
@@ -47,7 +47,7 @@ See `references/docs/` for full guides (4 total).
 
 Load these on demand — do NOT read all at once:
 
-- When calling any function → read `references/functions.md` for full signatures, parameters, and return types
+- When calling any function → browse `references/functions/` for grouped indexes, full signatures, parameters, and return types
 - When using a class → read `references/classes.md` for properties, methods, and inheritance
 - When defining typed variables or function parameters → read `references/types.md`
 - When using exported constants → read `references/variables.md`

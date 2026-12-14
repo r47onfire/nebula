@@ -176,7 +176,12 @@ Absent during ordinary parses.
 **Properties:**
 - `expected: Expected[]`
 - `ruleStack: string[]`
-- `suppressed: number` — Greater than zero while speculatively probing during error recovery.
+- `suppressingDepth: number` — Greater than zero while speculatively probing during error recovery.
+- `recovered: number` — How many error nodes recovery has inserted in the construct currently
+being parsed. While this is nonzero, nothing records, since continuations
+of a construct that only exists through error repair are guesses, and
+suggesting them would offer text that will still have the error
+recovery.
 
 ### `OpContext`
 The services an operation's `call` needs from the parser: the input, the
