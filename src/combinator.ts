@@ -1046,7 +1046,12 @@ export const opDefs = {
                         dynamics,
                     );
                     if (thisMatch instanceof MatchFail) {
-                        if (thisMatch.cut === Infinity) return thisMatch;
+                        if (
+                            thisMatch.cut === Infinity ||
+                            // treat x+ is x x*
+                            (required && count < 1)
+                        )
+                            return thisMatch;
                         if (thisMatch.cut > 0) {
                             if (ctx.inCommittedScope()) {
                                 // don't leak cuts, to allow resync
@@ -1071,7 +1076,6 @@ export const opDefs = {
                             i = next;
                             continue;
                         }
-                        if (required && count < 1) return thisMatch;
                         // normal failure
                         break;
                     }
