@@ -6,7 +6,7 @@ import { ambient, bind, nothing, param, rule, seq } from "./combinatorFactory";
 import { Expected, OpContext } from "./context";
 import { CSTNode } from "./cst";
 import { MatchFail } from "./parseToCST";
-import { serializeResolved, walkCombinator } from "./walk/combinator";
+import { internResolvedId, walkCombinator } from "./walk/combinator";
 
 export type OpMemo = Record<string, string[]>;
 
@@ -103,23 +103,31 @@ export type GrammarCombinator<R extends string, P extends string> = {
 
 /**
  * The memo path of a parameterized rule invocation names the instance by the
- * rule name plus the resolved serializations of its arguments (see
- * {@link serializeResolved}), so different instances of the same rule memoize
+ * rule name plus the interned ids of its resolved arguments (see
+ * {@link internResolvedId}), so different instances of the same rule memoize
  * separately. Resolving matters: `rule("e", param("op"))` inside a rule where
  * `op` is bound to `lit("+")` is the _same_ instance as `rule("e", lit("+"))`
  * (in particular, a rule recursing on its own parameters recurses on itself, so
  * left recursion still engages).
  */
 const instancePath = (
+    ctx: OpContext<any>,
     name: string,
     args: readonly GrammarCombinator<any, any>[],
     locals: Locals<any>,
     dynamics: Dynamics,
     path: string,
+    i: number,
 ): string =>
     name +
     "(" +
-    args.map((a) => serializeResolved(a, locals, dynamics, path)).join(",") +
+    args
+        .map((a) => {
+            const { id, visited } = internResolvedId(a, locals, dynamics, path);
+            ctx.chargeSteps(visited, i);
+            return "#" + id;
+        })
+        .join(",") +
     ")";
 
 /**
@@ -160,9 +168,9 @@ export interface DynBindingFrame {
     readonly next: Dynamics;
     /**
      * The bindings actually in effect in this scope: for each name, the
-     * resolved serialization of its innermost binding's value. (Shadowed
-     * bindings are not included, to prevent recursive nesting bindings from
-     * eating up ridiculous amounts of memory unnecessarily.)
+     * interned id of its innermost binding's resolved value. (Shadowed bindings
+     * are not included, to prevent recursive nesting bindings from eating up
+     * ridiculous amounts of memory unnecessarily.)
      */
     readonly bindings: Readonly<Record<string, string>>;
     /** Computed from {@link bindings}. */
@@ -641,7 +649,15 @@ export const opDefs = {
                 const bindings: Record<string, ParamBinding> = {};
                 for (let k = 0; k < args.length; k++)
                     bindings[params[k]!] = { node: args[k]!, locals };
-                bodyPath = instancePath(name, args, locals, dynamics, path);
+                bodyPath = instancePath(
+                    ctx,
+                    name,
+                    args,
+                    locals,
+                    dynamics,
+                    path,
+                    i,
+                );
                 bodyLocals = { bindings, next: locals };
             } else {
                 if (args.length)
@@ -786,10 +802,15 @@ export const opDefs = {
         call(ctx, { name, value, extend, body }, path, i, locals, dynamics) {
             const node = extend ? seq(ambient(name, nothing()), value) : value;
             // The new binding replaces any outer binding of the same name
-            // in the effective set.
+            // in the effective set. Its identity in the key is the interned
+            // id of the resolved value tree, so the size stays fixed even if the
+            // actual data stored gets larger and larger (O(n) growth versus O(n^2)
+            // when the data is JSON'ed to be the key).
+            const resolved = internResolvedId(node, locals, dynamics, path);
+            ctx.chargeSteps(resolved.visited, i);
             const bindings: Record<string, string> = {
                 ...dynamics?.bindings,
-                [name]: serializeResolved(node, locals, dynamics, path),
+                [name]: "#" + resolved.id,
             };
             // a binding may be named "__proto__". Why? I have no idea.
             const sorted: Record<string, string> = Object.create(null);

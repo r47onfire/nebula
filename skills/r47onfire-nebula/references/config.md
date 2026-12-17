@@ -12,7 +12,8 @@ all your RAM.
 
 Maximum combinator invocations (every memoizing entry-point call, hits
 included, so error-recovery probes count too; memo entries are therefore
-bounded by this as well). Pass `Infinity` to disable.
+bounded by this as well), plus work charged outside the entry point
+(resolving combinator trees for memo keys). Pass `Infinity` to disable.
 
 **Type:** `number`
 

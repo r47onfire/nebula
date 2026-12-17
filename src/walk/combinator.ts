@@ -159,6 +159,90 @@ type ResolveEnv<P extends string> = readonly [
     dynamics: Dynamics,
 ];
 
+/** Walker resolving `param`/`ambient` references and `bind` scopes. */
+const resolvedWalker = <T, R extends string, P extends string>(
+    path: string,
+    leaf: CombinatorWalker<T, ResolveEnv<P>, R, P>["leaf"],
+    fold: CombinatorWalker<T, ResolveEnv<P>, R, P>["fold"],
+): CombinatorWalker<T, ResolveEnv<P>, R, P> => ({
+    leaf,
+    fold,
+    resolve(node, env) {
+        if (node.op === "param") {
+            for (let frame = env[0]; frame; frame = frame.next) {
+                const binding = frame.bindings[node.name];
+                if (binding)
+                    return {
+                        node: binding.node,
+                        env: [binding.locals, env[1]] as const,
+                    };
+            }
+            if (node.default) return { node: node.default, env };
+            throw new Error(
+                "unbound rule parameter " + node.name + " at " + path,
+            );
+        }
+        if (node.op === "ambient") {
+            for (let dyn = env[1]; dyn; dyn = dyn.next) {
+                if (dyn.name === node.name)
+                    return {
+                        node: dyn.node,
+                        env: [dyn.locals, dyn.next] as const,
+                    };
+            }
+            if (node.default) return { node: node.default, env };
+            throw new Error(
+                "unbound dynamic parameter " + node.name + " at " + path,
+            );
+        }
+        return undefined;
+    },
+    childEnv(node, _field, action, env) {
+        if (action === MixAction.ScopedChild) {
+            // only bind's body is ScopedChild: it folds under the
+            // dynamic scope the bind creates (the value itself
+            // folds under the outer scope, where references in
+            // it resolve). An extending bind's effective value
+            // is the outer binding followed by its own value,
+            // exactly as the bind operation builds it; the node
+            // is spelled out as data here because the factory
+            // functions live in a module that imports this one.
+            const { name, value, extend } = node as typeof node & {
+                name: string;
+                value: GrammarCombinator<R, P>;
+                extend: boolean;
+            };
+            return [
+                env[0],
+                {
+                    name,
+                    node: extend
+                        ? ({
+                              op: "sequence",
+                              items: [
+                                  {
+                                      op: "ambient",
+                                      name,
+                                      default: { op: "nothing" },
+                                  },
+                                  value,
+                              ],
+                              separator: undefined,
+                          } as GrammarCombinator<R, P>)
+                        : value,
+                    locals: env[0],
+                    next: env[1],
+                    // never mixed into a memo key: this frame
+                    // exists only while serializing
+                    bindings: {},
+                    key: "",
+                },
+            ] as const;
+        }
+        return env;
+    },
+});
+
 /**
  * The canonical serialization of a combinator tree with its parameter
  * references resolved: `param` nodes contribute the serialization of the
@@ -186,111 +270,88 @@ export const serializeResolved = <R extends string, P extends string>(
 ): string =>
     encodeKeyString(
         JSON.stringify(
-            walkCombinator(g, [locals, dynamics] as ResolveEnv<P>, {
-                leaf: (_node, _field, _action, value) => value,
-                fold(fields, node) {
-                    const out: Record<string, unknown> = { op: node.op };
-                    for (const { 0: field, 1: action, 2: value } of fields) {
-                        if (
-                            action === MixAction.Children ||
-                            action === MixAction.StringArray
-                        ) {
-                            const arr = out[field] as unknown[] | undefined;
-                            if (arr) arr.push(value);
-                            else out[field] = [value];
-                        } else if (field in out) {
-                            // a repeated scalar entry: a text field holding an
-                            // array of strings
-                            const prev = out[field];
-                            if (isArray(prev)) prev.push(value);
-                            else out[field] = [prev, value];
-                        } else out[field] = value;
-                    }
-                    return out;
-                },
-                resolve(node, env) {
-                    if (node.op === "param") {
-                        for (let frame = env[0]; frame; frame = frame.next) {
-                            const binding = frame.bindings[node.name];
-                            if (binding)
-                                return {
-                                    node: binding.node,
-                                    env: [binding.locals, env[1]] as const,
-                                };
+            walkCombinator(
+                g,
+                [locals, dynamics] as ResolveEnv<P>,
+                resolvedWalker(
+                    path,
+                    (_node, _field, _action, value) => value,
+                    (fields, node) => {
+                        const out: Record<string, unknown> = { op: node.op };
+                        for (const {
+                            0: field,
+                            1: action,
+                            2: value,
+                        } of fields) {
+                            if (
+                                action === MixAction.Children ||
+                                action === MixAction.StringArray
+                            ) {
+                                const arr = out[field] as unknown[] | undefined;
+                                if (arr) arr.push(value);
+                                else out[field] = [value];
+                            } else if (field in out) {
+                                // a repeated scalar entry: a text field holding an
+                                // array of strings
+                                const prev = out[field];
+                                if (isArray(prev)) prev.push(value);
+                                else out[field] = [prev, value];
+                            } else out[field] = value;
                         }
-                        if (node.default) return { node: node.default, env };
-                        throw new Error(
-                            "unbound rule parameter " +
-                                node.name +
-                                " at " +
-                                path,
-                        );
-                    }
-                    if (node.op === "ambient") {
-                        for (let dyn = env[1]; dyn; dyn = dyn.next) {
-                            if (dyn.name === node.name)
-                                return {
-                                    node: dyn.node,
-                                    env: [dyn.locals, dyn.next] as const,
-                                };
-                        }
-                        if (node.default) return { node: node.default, env };
-                        throw new Error(
-                            "unbound dynamic parameter " +
-                                node.name +
-                                " at " +
-                                path,
-                        );
-                    }
-                    return undefined;
-                },
-                childEnv(node, _field, action, env) {
-                    if (action === MixAction.ScopedChild) {
-                        // only bind's body is ScopedChild: it folds under the
-                        // dynamic scope the bind creates (the value itself
-                        // folds under the outer scope, where references in
-                        // it resolve). An extending bind's effective value
-                        // is the outer binding followed by its own value,
-                        // exactly as the bind operation builds it; the node
-                        // is spelled out as data here because the factory
-                        // functions live in a module that imports this one.
-                        const { name, value, extend } = node as typeof node & {
-                            name: string;
-                            value: GrammarCombinator<R, P>;
-                            extend: boolean;
-                        };
-                        return [
-                            env[0],
-                            {
-                                name,
-                                node: extend
-                                    ? ({
-                                          op: "sequence",
-                                          items: [
-                                              {
-                                                  op: "ambient",
-                                                  name,
-                                                  default: { op: "nothing" },
-                                              },
-                                              value,
-                                          ],
-                                          separator: undefined,
-                                      } as GrammarCombinator<R, P>)
-                                    : value,
-                                locals: env[0],
-                                next: env[1],
-                                // never mixed into a memo key: this frame
-                                // exists only while serializing
-                                bindings: {},
-                                key: "",
-                            },
-                        ] as const;
-                    }
-                    return env;
-                },
-            }),
+                        return out;
+                    },
+                ),
+            ),
         ),
     );
+
+/**
+ * Hash-consing table for resolved combinator trees: each distinct resolved tree
+ * (the same tree {@link serializeResolved} would spell out) gets one small
+ * integer id, interned by its op and the ids/values of its fields. Entries are
+ * exact -- two trees share an id only if they are structurally identical after
+ * resolution -- and each entry's key is short (child trees are ids, not text),
+ * so the table stays small even when the resolved trees themselves are huge, as
+ * nested extending `bind`s make them. The table is global because identity is
+ * purely structural: the same resolved tree means the same thing in every parse
+ * and every grammar.
+ */
+const resolvedIds = new Map<string, number>();
+
+/**
+ * The interned id of a combinator tree with its parameter references resolved,
+ * as in {@link serializeResolved}, plus how many tree nodes the walk visited (so
+ * the caller can charge the work to a parse budget: an extending `bind` chain
+ * makes each walk linear in the chain, and that work must not be free). Memo
+ * keys should use this id, never the serialization: embedding the serialization
+ * in a dynamics key re-escapes it at every nesting level and copies it into
+ * every memo entry, which is how a few kilobytes of nested `let`s once ate
+ * gigabytes.
+ */
+export const internResolvedId = <R extends string, P extends string>(
+    g: GrammarCombinator<R, P>,
+    locals: Locals<P>,
+    dynamics: Dynamics,
+    path: string,
+): { id: number; visited: number } => {
+    let visited = 0;
+    const id = walkCombinator(
+        g,
+        [locals, dynamics] as ResolveEnv<P>,
+        resolvedWalker(
+            path,
+            (_node, _field, _action, value) => value,
+            (fields, node) => {
+                visited++;
+                return resolvedIds.getOrInsert(
+                    JSON.stringify([node.op, fields]),
+                    resolvedIds.size,
+                );
+            },
+        ),
+    ) as number;
+    return { id, visited };
+};
 
 /**
  * Smallest JSON text worth deflating: below this, a deflate stream's own

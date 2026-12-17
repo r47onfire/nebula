@@ -97,9 +97,9 @@ it was created), innermost first. Like the ParamFrame it immutable.
 - `locals: Locals<any>`
 - `next: Dynamics`
 - `bindings: Readonly<Record<string, string>>` — The bindings actually in effect in this scope: for each name, the
-resolved serialization of its innermost binding's value. (Shadowed
-bindings are not included, to prevent recursive nesting bindings from
-eating up ridiculous amounts of memory unnecessarily.)
+interned id of its innermost binding's resolved value. (Shadowed bindings
+are not included, to prevent recursive nesting bindings from eating up
+ridiculous amounts of memory unnecessarily.)
 - `key: string` — Computed from bindings.
 
 ### `Dynamics`

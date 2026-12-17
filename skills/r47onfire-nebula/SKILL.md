@@ -16,7 +16,7 @@ all your RAM. (2 options — see references/config.md)
 
 ## Quick Reference
 
-90 exports (47 functions, 10 classes, 30 types, 1 enums, 2 constants) — see references/ for full API.
+91 exports (48 functions, 10 classes, 30 types, 1 enums, 2 constants) — see references/ for full API.
 
 ## Documentation
 

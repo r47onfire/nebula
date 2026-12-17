@@ -51,6 +51,25 @@ serializeResolved<R, P>(g: GrammarCombinator<R, P>, locals: Locals<P>, dynamics:
 **Throws:** If the grammar is invalid (there is a lexical or ambient parameter
   that isn't bound and has no default)
 
+### `internResolvedId`
+The interned id of a combinator tree with its parameter references resolved,
+as in serializeResolved, plus how many tree nodes the walk visited (so
+the caller can charge the work to a parse budget: an extending `bind` chain
+makes each walk linear in the chain, and that work must not be free). Memo
+keys should use this id, never the serialization: embedding the serialization
+in a dynamics key re-escapes it at every nesting level and copies it into
+every memo entry, which is how a few kilobytes of nested `let`s once ate
+gigabytes.
+```ts
+internResolvedId<R, P>(g: GrammarCombinator<R, P>, locals: Locals<P>, dynamics: Dynamics, path: string): { id: number; visited: number }
+```
+**Parameters:**
+- `g: GrammarCombinator<R, P>`
+- `locals: Locals<P>`
+- `dynamics: Dynamics`
+- `path: string`
+**Returns:** `{ id: number; visited: number }`
+
 ### `namedChildren`
 The children `node` would have if it were condensed (see condenseCST),
 computed from the raw tree without condensing it: ignored children are

@@ -64,6 +64,13 @@ export interface OpContext<R extends string> {
      * @param end End index (same as {@link Span.end})
      */
     createSpan(begin: number, end: number): Span;
+    /**
+     * Charge `n` units of work that happened outside the memoizing entry point
+     * (resolving a combinator tree for a memo key, say) to the parse budget,
+     * throwing the budget error at index `i` if it is exceeded. Work that is
+     * not charged is work a pathological grammar gets for free.
+     */
+    chargeSteps(n: number, i: number): void;
     applyRule(
         path: string,
         node: GrammarCombinator<R, any>,

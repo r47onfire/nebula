@@ -588,6 +588,40 @@ describe("parse work budget", () => {
         expect(parse("((x))", undefined, memo).span.end).toBe(5);
     });
 
+    test("nested extending binds keep memo keys short", () => {
+        const grammar = defineGrammar({
+            main: {
+                def: alt(
+                    seq(
+                        lit("("),
+                        bind("g", true, lit("x"), rule("main")),
+                        lit(")"),
+                    ),
+                    ambient("g", nothing()),
+                ),
+            },
+        });
+        const memo = {};
+        const text = "(".repeat(40) + "x".repeat(40) + ")".repeat(40);
+        const cst = parseToCST(
+            text,
+            T,
+            0,
+            "main",
+            grammar,
+            "main",
+            "BAD" as never,
+            memo,
+        );
+        expect(cst.span.end).toBe(text.length);
+        const keys = Object.keys(memo);
+        expect(keys.length).toBeGreaterThan(0);
+        // path segments still grow with nesting depth, but no key embeds
+        // a serialized combinator tree
+        expect(Math.max(...keys.map((k) => k.length))).toBeLessThan(1000);
+        expect(keys.join("")).not.toContain("sequence");
+    });
+
     test("budget options must be positive", () => {
         expect(() => parse("x", { maxSteps: 0 })).toThrow(RangeError);
         expect(() => parse("x", { maxDepth: NaN })).toThrow(RangeError);

@@ -91,7 +91,8 @@ export interface ParseOptions {
     /**
      * Maximum combinator invocations (every memoizing entry-point call, hits
      * included, so error-recovery probes count too; memo entries are therefore
-     * bounded by this as well). Pass `Infinity` to disable.
+     * bounded by this as well), plus work charged outside the entry point
+     * (resolving combinator trees for memo keys). Pass `Infinity` to disable.
      *
      * @default 65536 + 1024 * (text.length - startIndex)
      */
@@ -153,9 +154,11 @@ export const parseToCST = <R extends string>(
     const remaining = max(0, text.length - startIndex);
     const maxSteps = options?.maxSteps ?? 65536 + 1024 * remaining;
     const maxDepth = options?.maxDepth ?? 2048;
-    if (!(maxSteps > 0)) // not <= since NaN <= 0 is false
+    if (!(maxSteps > 0))
+        // not <= since NaN <= 0 is false
         throw new RangeError("maxSteps must be positive, got " + maxSteps);
-    if (!(maxDepth > 0)) // ditto
+    if (!(maxDepth > 0))
+        // ditto
         throw new RangeError("maxDepth must be positive, got " + maxDepth);
     let steps = 0;
     let depth = 0;
@@ -368,6 +371,16 @@ export const parseToCST = <R extends string>(
             return ans;
         } else return m;
     };
+    const chargeSteps = (n: number, i: number): void => {
+        steps += n;
+        if (steps > maxSteps)
+            throw new PathologicalError(
+                "steps",
+                maxSteps,
+                ctx.createSpan(i, i < text.length ? i + 1 : i),
+                `exceeded ${maxSteps} step budget for ${remaining} character input`,
+            );
+    };
     /**
      * Memoizing entry point for matching `g` at index `i`: returns the memoized
      * result if there is one; otherwise evaluates `g` with a fresh LR on the
@@ -380,14 +393,7 @@ export const parseToCST = <R extends string>(
         locals: Locals<any>,
         dynamics: Dynamics,
     ): CSTNode<R> | MatchFail => {
-        steps++;
-        if (steps > maxSteps)
-            throw new PathologicalError(
-                "steps",
-                maxSteps,
-                ctx.createSpan(i, i < text.length ? i + 1 : i),
-                `exceeded ${maxSteps} step budget for ${remaining} character input`,
-            );
+        chargeSteps(1, i);
         // While dynamic bindings are in effect, the effective bindings'
         // key is part of this call's identity: a result computed under
         // one ambient context must never be reused under another. With
@@ -464,6 +470,7 @@ export const parseToCST = <R extends string>(
         grammar,
         memo,
         applyRule,
+        chargeSteps,
         errorNode,
         recover,
         recoverChild,
