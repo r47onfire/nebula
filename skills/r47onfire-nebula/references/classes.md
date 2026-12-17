@@ -38,6 +38,22 @@ constructor(i: number, cut: number, expected: GrammarCombinator<any, any>): Matc
 - `cut: number` — Remaining cut depth (Infinity for die)
 - `expected: GrammarCombinator<any, any>` — The combinator that failed to match.
 
+### `PathologicalError`
+A parse exceeded its work budget (ParseOptions): the input is too
+complex for the grammar, or the grammar backtracks catastrophically on it.
+Hosts should surface this as a syntax error at span. Before this is
+thrown the memo passed to the parse is cleared (an aborted parse leaves
+in-progress entries behind), so the memo is safe to reuse for the next
+parse.
+*extends `Error`*
+```ts
+constructor(kind: "depth" | "steps", limit: number, span: Span, message: string): PathologicalError
+```
+**Properties:**
+- `kind: "depth" | "steps"` — Which bound was exceeded.
+- `limit: number` — The bound that was exceeded.
+- `span: Span` — Where the parse was when it gave up.
+
 ## patch
 
 ### `GrammarPatchError`

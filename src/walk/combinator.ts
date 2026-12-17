@@ -247,19 +247,41 @@ export const serializeResolved = <R extends string, P extends string>(
                 childEnv(node, _field, action, env) {
                     if (action === MixAction.ScopedChild) {
                         // only bind's body is ScopedChild: it folds under the
-                        // dynamic scope the bind creates
-                        const { name, value } = node as typeof node & {
+                        // dynamic scope the bind creates (the value itself
+                        // folds under the outer scope, where references in
+                        // it resolve). An extending bind's effective value
+                        // is the outer binding followed by its own value,
+                        // exactly as the bind operation builds it; the node
+                        // is spelled out as data here because the factory
+                        // functions live in a module that imports this one.
+                        const { name, value, extend } = node as typeof node & {
                             name: string;
                             value: GrammarCombinator<R, P>;
+                            extend: boolean;
                         };
                         return [
                             env[0],
                             {
                                 name,
-                                node: value,
+                                node: extend
+                                    ? ({
+                                          op: "sequence",
+                                          items: [
+                                              {
+                                                  op: "ambient",
+                                                  name,
+                                                  default: { op: "nothing" },
+                                              },
+                                              value,
+                                          ],
+                                          separator: undefined,
+                                      } as GrammarCombinator<R, P>)
+                                    : value,
                                 locals: env[0],
-                                dynamics: env[1],
                                 next: env[1],
+                                // never mixed into a memo key: this frame
+                                // exists only while serializing
+                                bindings: {},
                                 key: "",
                             },
                         ] as const;

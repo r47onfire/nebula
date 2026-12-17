@@ -8,9 +8,15 @@ name: r47onfire-nebula
 
 Packrat parser engine with left-recursion support, producing a round-trippable CST.
 
+## Configuration
+
+**ParseOptions** — Bounds on the work one parse may do, so that a pathological input (or a
+pathological grammar) fails with a PathologicalError instead of eating
+all your RAM. (2 options — see references/config.md)
+
 ## Quick Reference
 
-89 exports (47 functions, 9 classes, 30 types, 1 enums, 2 constants) — see references/ for full API.
+90 exports (47 functions, 10 classes, 30 types, 1 enums, 2 constants) — see references/ for full API.
 
 ## Documentation
 
@@ -51,6 +57,7 @@ Load these on demand — do NOT read all at once:
 - When using a class → read `references/classes.md` for properties, methods, and inheritance
 - When defining typed variables or function parameters → read `references/types.md`
 - When using exported constants → read `references/variables.md`
+- When configuring options → read `references/config.md` for all settings and defaults
 - When learning concepts or workflows → browse `references/docs/` by category
 
 ## Links

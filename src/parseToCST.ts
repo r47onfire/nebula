@@ -83,8 +83,60 @@ export type Memo<T> = {
 };
 
 /**
+ * Bounds on the work one parse may do, so that a pathological input (or a
+ * pathological grammar) fails with a {@link PathologicalError} instead of eating
+ * all your RAM.
+ */
+export interface ParseOptions {
+    /**
+     * Maximum combinator invocations (every memoizing entry-point call, hits
+     * included, so error-recovery probes count too; memo entries are therefore
+     * bounded by this as well). Pass `Infinity` to disable.
+     *
+     * @default 65536 + 1024 * (text.length - startIndex)
+     */
+    maxSteps?: number;
+    /**
+     * Maximum nesting depth of combinator invocation. Deeply nested input
+     * recurses onto the Javascript call stack, so this also keeps the parse
+     * from dying with a host stack-overflow error (which is reported as a
+     * budget error too, if the host stack runs out first). Pass `Infinity` to
+     * be limited only by the Javascript engine's call stack size.
+     *
+     * @default 2048
+     */
+    maxDepth?: number;
+}
+
+/**
+ * A parse exceeded its work budget ({@link ParseOptions}): the input is too
+ * complex for the grammar, or the grammar backtracks catastrophically on it.
+ * Hosts should surface this as a syntax error at {@link span}. Before this is
+ * thrown the memo passed to the parse is cleared (an aborted parse leaves
+ * in-progress entries behind), so the memo is safe to reuse for the next
+ * parse.
+ */
+export class PathologicalError extends Error {
+    constructor(
+        /** Which bound was exceeded. */
+        readonly kind: "steps" | "depth",
+        /** The bound that was exceeded. */
+        readonly limit: number,
+        /** Where the parse was when it gave up. */
+        readonly span: Span,
+        message: string,
+    ) {
+        super(message);
+        this.name = this.constructor.name;
+    }
+}
+
+/**
  * Parse text into a CST. The CST may contain error nodes if there were syntax
  * errors.
+ *
+ * @throws - {@link PathologicalError} If the parse exceeds its work budget (see
+ *   {@link ParseOptions}).
  */
 export const parseToCST = <R extends string>(
     text: string,
@@ -96,7 +148,17 @@ export const parseToCST = <R extends string>(
     errorType: R = "BAD" as any,
     memo: Memo<R> = {},
     collector?: CompletionCollector,
+    options?: ParseOptions,
 ): CSTNode<R> => {
+    const remaining = max(0, text.length - startIndex);
+    const maxSteps = options?.maxSteps ?? 65536 + 1024 * remaining;
+    const maxDepth = options?.maxDepth ?? 2048;
+    if (!(maxSteps > 0)) // not <= since NaN <= 0 is false
+        throw new RangeError("maxSteps must be positive, got " + maxSteps);
+    if (!(maxDepth > 0)) // ditto
+        throw new RangeError("maxDepth must be positive, got " + maxDepth);
+    let steps = 0;
+    let depth = 0;
     const heads: (Head | undefined)[] = [];
     let lrStack: LR<R> | undefined;
     const cutStack: [number][] = [];
@@ -210,15 +272,30 @@ export const parseToCST = <R extends string>(
         i: number,
         locals: Locals<any>,
         dynamics: Dynamics,
-    ): CSTNode<R> | MatchFail =>
-        (opDefs[g.op] as GrammarOpDef<unknown>).call(
-            ctx,
-            g,
-            path,
-            i,
-            locals,
-            dynamics,
-        );
+    ): CSTNode<R> | MatchFail => {
+        depth++;
+        if (depth > maxDepth) {
+            depth--;
+            throw new PathologicalError(
+                "depth",
+                maxDepth,
+                ctx.createSpan(i, i < text.length ? i + 1 : i),
+                "too much nesting in grammar",
+            );
+        }
+        try {
+            return (opDefs[g.op] as GrammarOpDef<unknown>).call(
+                ctx,
+                g,
+                path,
+                i,
+                locals,
+                dynamics,
+            );
+        } finally {
+            depth--;
+        }
+    };
     /**
      * Links `l` and every LR above it on the stack into a single head,
      * recording their rules as involved in the recursive cycle.
@@ -303,10 +380,18 @@ export const parseToCST = <R extends string>(
         locals: Locals<any>,
         dynamics: Dynamics,
     ): CSTNode<R> | MatchFail => {
-        // While dynamic bindings are in effect, their chain's key is part of
-        // this call's identity: a result computed under one ambient context
-        // must never be reused under another. With no bindings in effect the
-        // identity is the normal path.
+        steps++;
+        if (steps > maxSteps)
+            throw new PathologicalError(
+                "steps",
+                maxSteps,
+                ctx.createSpan(i, i < text.length ? i + 1 : i),
+                `exceeded ${maxSteps} step budget for ${remaining} character input`,
+            );
+        // While dynamic bindings are in effect, the effective bindings'
+        // key is part of this call's identity: a result computed under
+        // one ambient context must never be reused under another. With
+        // no bindings in effect the identity is the normal path.
         const dPath = dynamics ? path + "@" + dynamics.key : path;
         const m = recall(dPath, path, g, i, locals, dynamics);
         if (m) {
@@ -396,32 +481,58 @@ export const parseToCST = <R extends string>(
         },
         inCommittedScope,
     };
-    const ans = applyRule(
-        "",
-        rule(startRule),
-        startIndex,
-        undefined,
-        undefined,
-    );
-    if (ans instanceof MatchFail) {
-        // The start rule didn't match at all: resync past any leading garbage.
-        const children: CSTNode<R>[] = [];
-        const end = recover(
+    try {
+        const ans = applyRule(
             "",
             rule(startRule),
             startIndex,
-            ans,
-            children,
             undefined,
             undefined,
         );
-        if (children.length < 1) {
-            // give up entirely
-            children.push(errorNode(startIndex, end, ans.expected));
+        if (ans instanceof MatchFail) {
+            // The start rule didn't match at all: resync past any leading garbage.
+            const children: CSTNode<R>[] = [];
+            const end = recover(
+                "",
+                rule(startRule),
+                startIndex,
+                ans,
+                children,
+                undefined,
+                undefined,
+            );
+            if (children.length < 1) {
+                // give up entirely
+                children.push(errorNode(startIndex, end, ans.expected));
+            }
+            return new CSTNode(ctx.createSpan(startIndex, end), null, children);
         }
-        return new CSTNode(ctx.createSpan(startIndex, end), null, children);
+        return ans;
+    } catch (e) {
+        const stackOverflow =
+            e instanceof RangeError &&
+            // apparently a regex counts as a stack frame, and can throw
+            // if we use one here
+            (e.message.includes("call stack") ||
+                e.message.includes("Stack overflow"));
+        if (!(e instanceof PathologicalError) && !stackOverflow) throw e;
+        // Clean up memo to not pollute the next parse with broken
+        // half-initialized memo entries
+        for (const key of Object.keys(memo))
+            if (key !== "__operators" && key !== "__donors")
+                delete memo[key as MemoLoc];
+        if (e instanceof PathologicalError) throw e;
+        // if we get here it's a normal JS recursion error.
+        throw new PathologicalError(
+            "depth",
+            maxDepth,
+            ctx.createSpan(
+                startIndex,
+                startIndex < text.length ? startIndex + 1 : startIndex,
+            ),
+            "too much recursion",
+        );
     }
-    return ans;
 };
 
 /**
@@ -449,6 +560,7 @@ export const parsePartial = <R extends string>(
     grammar: Grammar<R>,
     recoverNodeType: R,
     errorType: R = "BAD" as any,
+    options?: ParseOptions,
 ): { cst: CSTNode<R>; expected: Expected[] } => {
     const collector: CompletionCollector = {
         expected: [],
@@ -466,6 +578,7 @@ export const parsePartial = <R extends string>(
         errorType,
         {},
         collector,
+        options,
     );
     // the same attempt is often made several times (alternatives,
     // left-recursion growth passes); report each distinct one once
@@ -509,6 +622,7 @@ export const wouldComplete = <R extends string>(
     insert: string,
     suffixes: string[],
     errorType: R = "BAD" as any,
+    options?: ParseOptions,
 ): boolean => {
     const hasErrorOverlapping = (node: CSTNode<R>): boolean =>
         (node.type === errorType &&
@@ -516,15 +630,25 @@ export const wouldComplete = <R extends string>(
             node.span.end > from) ||
         (node.children?.some(hasErrorOverlapping) ?? false);
     for (const suffix of suffixes) {
-        const cst = parseToCST(
-            text.slice(0, from) + insert + suffix,
-            filename,
-            0,
-            startRule,
-            grammar,
-            recoverNodeType,
-            errorType,
-        );
+        let cst: CSTNode<R>;
+        try {
+            cst = parseToCST(
+                text.slice(0, from) + insert + suffix,
+                filename,
+                0,
+                startRule,
+                grammar,
+                recoverNodeType,
+                errorType,
+                {},
+                undefined,
+                options,
+            );
+        } catch (e) {
+            // too complex to check
+            if (e instanceof PathologicalError) return false;
+            throw e;
+        }
         if (cst.span.end >= from + insert.length && !hasErrorOverlapping(cst))
             return true;
     }

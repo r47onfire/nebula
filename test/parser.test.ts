@@ -13,6 +13,7 @@ import {
     nothing,
     op,
     param,
+    PathologicalError,
     parseToCST,
     regex,
     rep,
@@ -209,6 +210,59 @@ describe("dynamic parameters", () => {
         });
         // h fails under t="a" on this input; under t="b" it must be tried fresh
         parsesFully(grammar, "main", "b!");
+    });
+
+    test("binding named __proto__", () => {
+        const grammar = defineGrammar({
+            main: {
+                def: alt(
+                    bind("__proto__", false, lit("a"), rule("h")),
+                    bind("__proto__", false, lit("b"), rule("h")),
+                ),
+            },
+            h: { def: seq(ambient("__proto__"), lit("!")) },
+        });
+        parsesFully(grammar, "main", "b!");
+    });
+
+    test("shadowed binding history does not multiply memo contexts", () => {
+        // Both alternatives consume the same "x" and leave t bound to "!",
+        // but the second shadows a t="?" binding to get there. The
+        // effective context at each level is the same either way, so the
+        // memo must be shared: keying on the whole binding history would
+        // make 2^n contexts (and memo entries) for n levels.
+        const grammar = defineGrammar({
+            main: { def: bind("t", false, lit("?"), rule("nest")) },
+            nest: {
+                def: alt(
+                    seq(lit("x"), bind("t", false, lit("!"), rule("nest"))),
+                    seq(
+                        lit("x"),
+                        bind(
+                            "t",
+                            false,
+                            lit("?"),
+                            bind("t", false, lit("!"), rule("nest")),
+                        ),
+                    ),
+                    ambient("t"),
+                ),
+            },
+        });
+        const memo = {};
+        const text = "x".repeat(30) + "!";
+        const cst = parseToCST(
+            text,
+            T,
+            0,
+            "main",
+            grammar,
+            "main",
+            "BAD" as never,
+            memo,
+        );
+        expect(cst.span.end).toBe(text.length);
+        expect(Object.keys(memo).length).toBeLessThan(1000);
     });
 
     test("can work with lexical parameters", () => {
@@ -474,5 +528,68 @@ describe("required repeat", () => {
 
     test("an optional repeat still matches empty at end of input", () => {
         parsesFully(grammar, "opt", "a");
+    });
+});
+
+describe("parse work budget", () => {
+    const grammar = defineGrammar({
+        main: { def: alt(seq(lit("("), rule("main"), lit(")")), lit("x")) },
+    });
+    const parse = (text: string, options?: object, memo = {}) =>
+        parseToCST(
+            text,
+            T,
+            0,
+            "main",
+            grammar,
+            "main",
+            "BAD" as never,
+            memo,
+            undefined,
+            options,
+        );
+
+    test("step budget", () => {
+        let error: unknown;
+        try {
+            parse("(((x)))", { maxSteps: 10 });
+        } catch (e) {
+            error = e;
+        }
+        expect(error).toBeInstanceOf(PathologicalError);
+        expect((error as PathologicalError).kind).toBe("steps");
+        expect((error as PathologicalError).limit).toBe(10);
+        // the same input parses with a generous budget
+        expect(parse("(((x)))", { maxSteps: 100000 }).span.end).toBe(7);
+    });
+
+    test("depth budget", () => {
+        let error: unknown;
+        try {
+            parse("(".repeat(500) + "x" + ")".repeat(500), {
+                maxDepth: 50,
+            });
+        } catch (e) {
+            error = e;
+        }
+        expect(error).toBeInstanceOf(PathologicalError);
+        expect((error as PathologicalError).kind).toBe("depth");
+        // and with the default budget, deep nesting is a budget error too
+        expect(() =>
+            parse("(".repeat(10000) + "x" + ")".repeat(10000)),
+        ).toThrow(PathologicalError);
+    });
+
+    test("memo is cleared after a budget error", () => {
+        const memo = {};
+        expect(() => parse("(((x)))", { maxSteps: 10 }, memo)).toThrow(
+            PathologicalError,
+        );
+        expect(parse("((x))", undefined, memo).span.end).toBe(5);
+    });
+
+    test("budget options must be positive", () => {
+        expect(() => parse("x", { maxSteps: 0 })).toThrow(RangeError);
+        expect(() => parse("x", { maxDepth: NaN })).toThrow(RangeError);
     });
 });

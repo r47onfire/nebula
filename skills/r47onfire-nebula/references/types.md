@@ -96,9 +96,11 @@ it was created), innermost first. Like the ParamFrame it immutable.
 - `node: GrammarCombinator<any, any>`
 - `locals: Locals<any>`
 - `next: Dynamics`
-- `key: string` — Unique string form of this chain (each binding's name plus the resolved
-serialization of its value), mixed into memo keys to keep cache entries
-specific to this exact scope's bindings.
+- `bindings: Readonly<Record<string, string>>` — The bindings actually in effect in this scope: for each name, the
+resolved serialization of its innermost binding's value. (Shadowed
+bindings are not included, to prevent recursive nesting bindings from
+eating up ridiculous amounts of memory unnecessarily.)
+- `key: string` — Computed from bindings.
 
 ### `Dynamics`
 ```ts

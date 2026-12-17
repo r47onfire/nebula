@@ -6,7 +6,7 @@
 Parse text into a CST. The CST may contain error nodes if there were syntax
 errors.
 ```ts
-parseToCST<R>(text: string, filename: Readonly<URL>, startIndex: number, startRule: R, grammar: Grammar<R>, recoverNodeType: R, errorType: R, memo: Memo<R>, collector?: CompletionCollector): CSTNode<R>
+parseToCST<R>(text: string, filename: Readonly<URL>, startIndex: number, startRule: R, grammar: Grammar<R>, recoverNodeType: R, errorType: R, memo: Memo<R>, collector?: CompletionCollector, options?: ParseOptions): CSTNode<R>
 ```
 **Parameters:**
 - `text: string`
@@ -18,7 +18,10 @@ parseToCST<R>(text: string, filename: Readonly<URL>, startIndex: number, startRu
 - `errorType: R` — default: `...`
 - `memo: Memo<R>` — default: `{}`
 - `collector: CompletionCollector` (optional)
+- `options: ParseOptions` (optional)
 **Returns:** `CSTNode<R>`
+**Throws:** - PathologicalError If the parse exceeds its work budget (see
+  ParseOptions).
 
 ### `parsePartial`
 Parse truncated text -- everything up to the cursor -- for completions.
@@ -38,7 +41,7 @@ rules in a completion-facing grammar should match every prefix of a valid
 token, so a half-typed token matches up to the end and its rule is reported,
 instead of failing outright and reporting nothing.
 ```ts
-parsePartial<R>(text: string, filename: Readonly<URL>, startRule: R, grammar: Grammar<R>, recoverNodeType: R, errorType: R): { cst: CSTNode<R>; expected: Expected[] }
+parsePartial<R>(text: string, filename: Readonly<URL>, startRule: R, grammar: Grammar<R>, recoverNodeType: R, errorType: R, options?: ParseOptions): { cst: CSTNode<R>; expected: Expected[] }
 ```
 **Parameters:**
 - `text: string`
@@ -47,6 +50,7 @@ parsePartial<R>(text: string, filename: Readonly<URL>, startRule: R, grammar: Gr
 - `grammar: Grammar<R>`
 - `recoverNodeType: R`
 - `errorType: R` — default: `...`
+- `options: ParseOptions` (optional)
 **Returns:** `{ cst: CSTNode<R>; expected: Expected[] }`
 
 ### `wouldComplete`
@@ -62,7 +66,7 @@ parses of the text, so apply it to the candidates that survive prefix
 filtering, not to a whole registry. `placeholder` must be a token the grammar
 accepts where a name-like thing goes.
 ```ts
-wouldComplete<R>(text: string, filename: Readonly<URL>, startRule: R, grammar: Grammar<R>, recoverNodeType: R, from: number, insert: string, suffixes: string[], errorType: R): boolean
+wouldComplete<R>(text: string, filename: Readonly<URL>, startRule: R, grammar: Grammar<R>, recoverNodeType: R, from: number, insert: string, suffixes: string[], errorType: R, options?: ParseOptions): boolean
 ```
 **Parameters:**
 - `text: string`
@@ -74,4 +78,5 @@ wouldComplete<R>(text: string, filename: Readonly<URL>, startRule: R, grammar: G
 - `insert: string`
 - `suffixes: string[]`
 - `errorType: R` — default: `...`
+- `options: ParseOptions` (optional)
 **Returns:** `boolean`

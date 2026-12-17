@@ -159,10 +159,13 @@ export interface DynBindingFrame {
     readonly locals: Locals<any>;
     readonly next: Dynamics;
     /**
-     * Unique string form of this chain (each binding's name plus the resolved
-     * serialization of its value), mixed into memo keys to keep cache entries
-     * specific to this exact scope's bindings.
+     * The bindings actually in effect in this scope: for each name, the
+     * resolved serialization of its innermost binding's value. (Shadowed
+     * bindings are not included, to prevent recursive nesting bindings from
+     * eating up ridiculous amounts of memory unnecessarily.)
      */
+    readonly bindings: Readonly<Record<string, string>>;
+    /** Computed from {@link bindings}. */
     readonly key: string;
 }
 export type Dynamics = DynBindingFrame | undefined;
@@ -781,24 +784,33 @@ export const opDefs = {
             body: GrammarCombinator<any, any>,
         ) => ({ name: p, value, extend, body }),
         call(ctx, { name, value, extend, body }, path, i, locals, dynamics) {
+            const node = extend ? seq(ambient(name, nothing()), value) : value;
+            // The new binding replaces any outer binding of the same name
+            // in the effective set.
+            const bindings: Record<string, string> = {
+                ...dynamics?.bindings,
+                [name]: serializeResolved(node, locals, dynamics, path),
+            };
+            // a binding may be named "__proto__". Why? I have no idea.
+            const sorted: Record<string, string> = Object.create(null);
+            // Sort keys so it's not order-dependent.
+            for (const k of Object.keys(bindings).sort())
+                sorted[k] = bindings[k]!;
             const frame: DynBindingFrame = {
                 name,
-                node: extend ? seq(ambient(name, nothing()), value) : value,
+                node,
                 locals,
                 next: dynamics,
-                key:
-                    (dynamics ? dynamics.key + "/" : "") +
-                    name +
-                    "#" +
-                    serializeResolved(value, locals, dynamics, path),
+                bindings: sorted,
+                key: JSON.stringify(sorted),
             };
             return ctx.applyRule(path + "/b", body, i, locals, frame);
         },
         hashFields: [
             ["name", MixAction.String],
-            ["value", MixAction.ScopedChild],
+            ["value", MixAction.Child],
             ["extend", MixAction.Boolean],
-            ["body", MixAction.Child],
+            ["body", MixAction.ScopedChild],
         ],
         head: (node, recurse) => recurse(node.body),
         describe: ({ name, value, extend, body }) =>
