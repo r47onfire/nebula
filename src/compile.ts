@@ -108,7 +108,7 @@ export const syncCompile = <T, R extends string>(
         try {
             ({ tbc, val, post } = entry[0](node.children!, entry[1], node));
             if (tbc)
-                for (let [node2, path] of tbc) {
+                for (const { 0: node2, 1: path } of tbc) {
                     val = assignPath(
                         val,
                         syncCompile(node2, tab, wrap, handleError),

@@ -65,7 +65,7 @@ export const walkCombinator = <T, E, R extends string, P extends string>(
     const sub = walker.resolve?.(g, env);
     if (sub !== undefined) return walkCombinator(sub.node, sub.env, walker);
     const fields: (readonly [string, MixAction, T])[] = [];
-    for (let { 0: field, 1: action } of opDefs[g.op].hashFields) {
+    for (const { 0: field, 1: action } of opDefs[g.op].hashFields) {
         const value = (g as any)[field] as unknown;
         if (value === undefined) continue;
         switch (action) {
@@ -83,7 +83,7 @@ export const walkCombinator = <T, E, R extends string, P extends string>(
                 ]);
                 break;
             case MixAction.Children:
-                for (let c of value as GrammarCombinator<R, P>[])
+                for (const c of value as GrammarCombinator<R, P>[])
                     fields.push([
                         field,
                         action,
@@ -134,7 +134,7 @@ const basicHash: CombinatorWalker<number, void, any, any> = {
     },
     fold(fields, node) {
         let h = javaHash(node.op);
-        for (let { 1: action, 2: value } of fields)
+        for (const { 1: action, 2: value } of fields)
             h =
                 (imul(h, action === MixAction.AuxChild ? 37 : 31) + value) >>>
                 0;
