@@ -160,7 +160,7 @@ export const convert = (
             return regexLiteral(raw.slice(1, i), raw.slice(i + 1));
         }
         case "number": {
-            return parseInt(leafText(children[0]!));
+            return parseInt(leafText(node));
         }
         case "cut":
             return children.length === 0 ? cut(1) : cut(child(0));

@@ -34,7 +34,7 @@ import {
     seq,
     ssep,
     tag,
-    try_,
+    try_
 } from "../src";
 
 const repeatItems = (
@@ -170,6 +170,9 @@ describe("parseCombinator", () => {
             rep(true, rule("expr")),
         );
         expect(parseCombinator("cut(2)")).toEqual(cut(2));
+        expect(parseCombinator("!0")).toEqual(cut(0));
+        expect(parseCombinator("!2")).toEqual(cut(2));
+        expect(parseCombinator("cut(0)")).toEqual(cut(0));
         expect(() => parseCombinator('foo("x")')).toThrow();
         expect(() => parseCombinator('"a" "b" }')).toThrow();
     });
@@ -210,7 +213,6 @@ describe("renameGrammar", () => {
             blank_required: { def: nonempty(rule("blank")) },
             name: { def: tag("name", regex(/[A-Za-z_][A-Za-z0-9_]*/)) },
             string: { def: regex(/"(?:\\.|[^"\\])*"/s) },
-            number: { def: regex(/\d+/) },
             entry: {
                 def: seq(rule("blank"), rule("mg_alternative"), rule("blank")),
             },

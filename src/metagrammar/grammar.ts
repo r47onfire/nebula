@@ -129,7 +129,7 @@ const branchSeq = seq(rule("sequence"), moreBranches);
  *     (?(Dcond) (Dtrue) // (Dfalse))
  *                             if
  *     #tag=(D)                tag
- *     !depth                  cut (depth may be any number)
+ *     !depth                  cut; depth is a decimal integer
  *     (?=(D))  (?!(D))        positive / negative lookahead
  *     (+D)  (=D)              nonempty, sameline
  *     ()                      nothing
@@ -168,6 +168,7 @@ export const metagrammar: Grammar<string, MetagrammarDoc> = {
         "A cut inside ''\\\\rule{...}'': ''!depth'', or ''!'' alone for cut(1).\n.parent primary",
         seq(lit("!"), opt(rule("number"))),
     ),
+    number: entry("A decimal integer.\n.parent cut", regex(/\d+/i)),
     die: entry(
         "A die inside ''\\\\rule{...}'': ''^\"msg\"'' with the message adjacent, or ''^'' alone for die(\"\").\n.parent primary",
         seq(lit("^"), opt(rule("string"))),
