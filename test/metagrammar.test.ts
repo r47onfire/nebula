@@ -72,6 +72,13 @@ describe("parseCombinator", () => {
             adopt(rule("expr")),
             rule("expr"),
             rule("if"),
+            // combinator call names keep angle brackets when described,
+            // including before a parenthesized sequence item
+            rule("kw"),
+            rule("seq"),
+            seq(rule("kw"), lit("x")),
+            seq(rule("expr"), lit("x")),
+            alt(seq(rule("kw"), seq(lit("x"))), rule("expr")),
             rule("my rule", seq(lit("a"), lit("b")), lit("c")),
             param("op"),
             param("end", lit("x")),
@@ -146,6 +153,9 @@ describe("parseCombinator", () => {
                 rule("expr"),
             ),
         );
+        // angle brackets are still accepted, bare or with arguments
+        expect(parseCombinator("<expr>")).toEqual(rule("expr"));
+        expect(parseCombinator("<kw>")).toEqual(rule("kw"));
         expect(parseCombinator(";expr?")).toEqual(opt(ignored(rule("expr"))));
         expect(parseCombinator('regex("a/b")')).toEqual(
             regexLiteral("a/b", ""),

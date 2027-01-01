@@ -370,6 +370,78 @@ export type OpDefs = {
 const describeName = (name: string): string =>
     /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : stringify(name);
 
+/**
+ * Names the metagrammar accepts as combinator calls with a blank before the
+ * parenthesis (`kw ("x")`). A rule reference with one of these names keeps its
+ * angle brackets when described: bare, in a sequence before a parenthesized
+ * item, it would reparse as that call -- `(kw ("x"))` is a keyword, not a
+ * sequence of rule `kw` and lit "x".
+ */
+export const combinatorCallNames: readonly string[] = [
+    "kw",
+    "op",
+    "lit",
+    "rule",
+    "regex",
+    "ignored",
+    "donate",
+    "adopt",
+    "opt",
+    "rep",
+    "seq",
+    "ssep",
+    "alt",
+    "altFirst",
+    "joined",
+    "if_",
+    "tag",
+    "cut",
+    "lookahead",
+    "nonempty",
+    "sameline",
+    "nothing",
+    "try_",
+    "die",
+    "param",
+    "ambient",
+    "bind",
+    "yes",
+    "no",
+];
+
+/**
+ * A rule reference in canonical metagrammar syntax: the bare name when that is
+ * unambiguous (identifier-shaped, no arguments, not a combinator call name),
+ * otherwise `<name>`, `<"quoted name">`, or `<name(args)>`. Bare is safe in
+ * every position describe output puts a child: sequence and branch items are
+ * space/comma/bar separated, and every other child position is parenthesized,
+ * so a bare name never sits adjacent to a following `(`.
+ */
+const describeRule = (
+    name: string,
+    args: readonly GrammarCombinator<any, any>[],
+): string =>
+    args.length === 0 &&
+    /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
+    !combinatorCallNames.includes(name)
+        ? name
+        : "<" +
+          describeName(name) +
+          (args.length
+              ? "(" + args.map((arg) => describeBranch(arg)).join(", ") + ")"
+              : "") +
+          ">";
+
+/** A param/ambient reference: `$name` / `@name`, with optional `:(D)` default. */
+const describeNamedDefault = (
+    sigil: string,
+    name: string,
+    defaultValue: GrammarCombinator<any, any> | undefined,
+): string =>
+    sigil +
+    describeName(name) +
+    (defaultValue !== undefined ? ":" + parenthesize(defaultValue) : "");
+
 /** A child combinator parenthesized: `(D)`. */
 const parenthesize = (child: GrammarCombinator<any, any>): string =>
     "(" + describeCombinator(child) + ")";
@@ -744,13 +816,7 @@ export const opDefs = {
             ["name", MixAction.String],
             ["args", MixAction.Children],
         ],
-        describe: ({ name, args }) =>
-            "<" +
-            describeName(name) +
-            (args.length
-                ? "(" + args.map((arg) => describeBranch(arg)).join(", ") + ")"
-                : "") +
-            ">",
+        describe: ({ name, args }) => describeRule(name, args),
     },
 
     // ---------------------------------------------------------------------------
@@ -794,11 +860,7 @@ export const opDefs = {
             ["default", MixAction.Child],
         ],
         describe: ({ name, default: defaultValue }) =>
-            "$" +
-            describeName(name) +
-            (defaultValue !== undefined
-                ? ":" + parenthesize(defaultValue)
-                : ""),
+            describeNamedDefault("$", name, defaultValue),
     },
 
     // ---------------------------------------------------------------------------
@@ -844,11 +906,7 @@ export const opDefs = {
             ["default", MixAction.Child],
         ],
         describe: ({ name, default: defaultValue }) =>
-            "@" +
-            describeName(name) +
-            (defaultValue !== undefined
-                ? ":" + parenthesize(defaultValue)
-                : ""),
+            describeNamedDefault("@", name, defaultValue),
     },
 
     // ---------------------------------------------------------------------------

@@ -100,12 +100,22 @@ describe("describeCombinator canonical metagrammar syntax", () => {
     });
 
     test("rule", () => {
-        expect(describeCombinator(rule("expr"))).toBe("<expr>");
+        expect(describeCombinator(rule("expr"))).toBe("expr");
         expect(describeCombinator(rule("wrap", lit("(")))).toBe('<wrap("(")>');
         expect(describeCombinator(rule("wrap", lit("("), lit(")")))).toBe(
             '<wrap("(", ")")>',
         );
-        expect(describeCombinator(rule("_x9"))).toBe("<_x9>");
+        expect(describeCombinator(rule("_x9"))).toBe("_x9");
+        // keyword-shaped but not combinator call names stay bare
+        expect(describeCombinator(rule("if"))).toBe("if");
+        expect(describeCombinator(rule("true"))).toBe("true");
+        // combinator call names keep brackets: bare before a group in a
+        // sequence, (kw ("x")) would reparse as the kw call
+        expect(describeCombinator(rule("kw"))).toBe("<kw>");
+        expect(describeCombinator(rule("seq"))).toBe("<seq>");
+        expect(describeCombinator(seq(rule("kw"), lit("x")))).toBe(
+            '(<kw> "x")',
+        );
         expect(describeCombinator(rule("my rule"))).toBe('<"my rule">');
         expect(describeCombinator(rule("my rule", lit("a")))).toBe(
             '<"my rule"("a")>',
@@ -128,10 +138,10 @@ describe("describeCombinator canonical metagrammar syntax", () => {
     test("bind", () => {
         expect(
             describeCombinator(bind("ctx", false, lit("a"), rule("body"))),
-        ).toBe('&ctx=("a")->(<body>)');
+        ).toBe('&ctx=("a")->(body)');
         expect(
             describeCombinator(bind("ctx", true, lit("a"), rule("body"))),
-        ).toBe('&+ctx=("a")->(<body>)');
+        ).toBe('&+ctx=("a")->(body)');
         expect(describeCombinator(bind("a b", false, lit("a"), lit("b")))).toBe(
             '&"a b"=("a")->("b")',
         );
@@ -298,7 +308,7 @@ describe("describeCombinator canonical metagrammar syntax", () => {
                     ),
                 ),
             ),
-        ).toBe('<((>(<binop>) (",").(("a" || "b"))+2t))');
+        ).toBe('<((>(binop) (",").(("a" || "b"))+2t))');
     });
 
     test("nested combination with bind and if", () => {
