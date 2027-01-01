@@ -37,10 +37,7 @@ const standaloneGrammar: Grammar<string, MetagrammarDoc> = {
         "A quoted string.",
         regex(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/s),
     ),
-    number: entry(
-        "A decimal number.",
-        regex(/(?!0\d)\d*/i),
-    ),
+    number: entry("A decimal number.", regex(/\d+/i)),
     combinator_entry: entry(
         "One combinator, with surrounding blanks.",
         seq(rule("blank"), rule("alternative"), rule("blank")),

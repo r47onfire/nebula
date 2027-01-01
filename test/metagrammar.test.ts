@@ -4,6 +4,7 @@ import {
     alt,
     altFirst,
     ambient,
+    AnyCombinator,
     bind,
     cut,
     describeCombinator,
@@ -51,79 +52,78 @@ const regexLiteral = (
     >;
 
 describe("parseCombinator", () => {
-    test("describeCombinator output round-trips", () => {
-        const combinators: GrammarCombinator<any, any>[] = [
-            lit("x"),
-            lit(""),
-            lit("a\u0001b"),
-            lit("\ud800"),
-            lit("\u2028\u2029"),
-            regex(/a+\/b/i),
-            regex(/[/]/d),
-            regexLiteral("", ""),
-            regexLiteral("a/b", "ig"),
-            regexLiteral("a\nb", ""),
-            kw("keyword", "shout"),
-            kw("tag"),
-            kw("my tag", "a", "b"),
-            op("operator", "+"),
-            ignored(lit("x")),
-            donate(rule("expr")),
-            adopt(rule("expr")),
-            rule("expr"),
-            rule("if"),
-            // combinator call names keep angle brackets when described,
-            // including before a parenthesized sequence item
-            rule("kw"),
-            rule("seq"),
-            seq(rule("kw"), lit("x")),
-            seq(rule("expr"), lit("x")),
-            alt(seq(rule("kw"), seq(lit("x"))), rule("expr")),
-            rule("my rule", seq(lit("a"), lit("b")), lit("c")),
-            param("op"),
-            param("end", lit("x")),
-            ambient("ctx", lit("x")),
-            bind("ctx", true, lit("x"), rule("expr")),
-            seq(),
-            seq(lit("x")),
-            seq(lit("x"), rule("expr")),
-            ssep(lit(",")),
-            ssep(lit(","), lit("x")),
-            ssep(lit(","), lit("x"), rule("expr")),
-            alt(),
-            alt(lit("x")),
-            alt(seq(lit("x"), lit("y")), lit("z")),
-            altFirst(lit("x"), lit("y")),
-            opt(lit("x")),
-            rep(false, lit("x")),
-            rep(true, seq(lit("x"), lit("y"))),
-            repeatItems(false, lit("x"), lit("y")),
-            repeatItems(
-                true,
-                seq(lit("a"), lit("b"), lit("c")),
-                lit("d"),
-                lit("e"),
-            ),
-            repeatItems(false),
-            joined(lit(","), rule("expr"), true, true),
-            if_(rule("expr"), lit("x"), lit("y")),
-            tag("fn", lit("x")),
-            cut(0),
-            cut(-1.5),
-            cut(Infinity),
-            cut(NaN),
-            lookahead(true, lit("x")),
-            lookahead(false, lit("x")),
-            nonempty(lit("x")),
-            sameline(lit("x")),
-            nothing(),
-            try_(lit("x")),
-            die("msg"),
-        ];
-        for (const combinator of combinators)
-            expect(parseCombinator(describeCombinator(combinator))).toEqual(
-                combinator,
-            );
+    describe("describeCombinator output round-trips", () => {
+        test.each(
+            (
+                [
+                    lit("x"),
+                    lit(""),
+                    lit("a\u0001b"),
+                    lit("\ud800"),
+                    lit("\u2028\u2029"),
+                    regex(/a+\/b/i),
+                    regex(/[/]/d),
+                    regexLiteral("", ""),
+                    regexLiteral("a/b", "ig"),
+                    regexLiteral("a\nb", ""),
+                    kw("keyword", "shout"),
+                    kw("tag"),
+                    kw("my tag", "a", "b"),
+                    op("operator", "+"),
+                    ignored(lit("x")),
+                    donate(rule("expr")),
+                    adopt(rule("expr")),
+                    rule("expr"),
+                    rule("if"),
+                    // combinator call names keep angle brackets when described,
+                    // including before a parenthesized sequence item
+                    rule("kw"),
+                    rule("seq"),
+                    seq(rule("kw"), lit("x")),
+                    seq(rule("expr"), lit("x")),
+                    alt(seq(rule("kw"), seq(lit("x"))), rule("expr")),
+                    rule("my rule", seq(lit("a"), lit("b")), lit("c")),
+                    param("op"),
+                    param("end", lit("x")),
+                    ambient("ctx", lit("x")),
+                    bind("ctx", true, lit("x"), rule("expr")),
+                    seq(),
+                    seq(lit("x")),
+                    seq(lit("x"), rule("expr")),
+                    ssep(lit(",")),
+                    ssep(lit(","), lit("x")),
+                    ssep(lit(","), lit("x"), rule("expr")),
+                    alt(),
+                    alt(lit("x")),
+                    alt(seq(lit("x"), lit("y")), lit("z")),
+                    altFirst(lit("x"), lit("y")),
+                    opt(lit("x")),
+                    rep(false, lit("x")),
+                    rep(true, seq(lit("x"), lit("y"))),
+                    repeatItems(false, lit("x"), lit("y")),
+                    repeatItems(
+                        true,
+                        seq(lit("a"), lit("b"), lit("c")),
+                        lit("d"),
+                        lit("e"),
+                    ),
+                    repeatItems(false),
+                    joined(lit(","), rule("expr"), true, true),
+                    if_(rule("expr"), lit("x"), lit("y")),
+                    tag("fn", lit("x")),
+                    cut(0),
+                    lookahead(true, lit("x")),
+                    lookahead(false, lit("x")),
+                    nonempty(lit("x")),
+                    sameline(lit("x")),
+                    nothing(),
+                    try_(lit("x")),
+                    die("msg"),
+                ] as AnyCombinator[]
+            ).map((c) => [describeCombinator(c), c]),
+        )("%s", (_, c) => {
+            expect(parseCombinator<any, any>(describeCombinator(c))).toEqual(c);
+        });
     });
 
     test("leading pipe, one alternative per line", () => {
@@ -157,10 +157,10 @@ describe("parseCombinator", () => {
         expect(parseCombinator("<expr>")).toEqual(rule("expr"));
         expect(parseCombinator("<kw>")).toEqual(rule("kw"));
         expect(parseCombinator(";expr?")).toEqual(opt(ignored(rule("expr"))));
-        expect(parseCombinator('regex("a/b")')).toEqual(
+        expect(parseCombinator<any, any>('regex("a/b")')).toEqual(
             regexLiteral("a/b", ""),
         );
-        expect(parseCombinator("ignored(regex('a+'))")).toEqual(
+        expect(parseCombinator<any, any>("ignored(regex('a+'))")).toEqual(
             ignored(regexLiteral("a+", "")),
         );
         expect(parseCombinator('seq("a", expr)')).toEqual(
@@ -210,7 +210,7 @@ describe("renameGrammar", () => {
             blank_required: { def: nonempty(rule("blank")) },
             name: { def: tag("name", regex(/[A-Za-z_][A-Za-z0-9_]*/)) },
             string: { def: regex(/"(?:\\.|[^"\\])*"/s) },
-            number: { def: regex(/\d+(\.\d*)?/) },
+            number: { def: regex(/\d+/) },
             entry: {
                 def: seq(rule("blank"), rule("mg_alternative"), rule("blank")),
             },

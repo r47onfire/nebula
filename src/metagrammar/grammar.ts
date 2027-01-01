@@ -42,7 +42,8 @@ const namedDefault = (sigil: string, doc: string) =>
     );
 
 /** A parenthesized form: `( items )` with blanks between. */
-const paren = (...items: AnyCombinator[]) => ssep_blank(lit("("), ...items, lit(")"));
+const paren = (...items: AnyCombinator[]) =>
+    ssep_blank(lit("("), ...items, lit(")"));
 
 /** A `~tag="sym"` / `#tag=primary` entry: sigil, name, blank, `=`, rest. */
 const namedEquals = (sigil: string, doc: string, ...rest: AnyCombinator[]) =>
@@ -247,7 +248,10 @@ export const metagrammar: Grammar<string, MetagrammarDoc> = {
                 rule("alternative"),
                 rep(
                     false,
-                    seq(rule("blank"), ssep_blank(lit(","), rule("alternative"))),
+                    seq(
+                        rule("blank"),
+                        ssep_blank(lit(","), rule("alternative")),
+                    ),
                 ),
                 opt(seq(rule("blank"), lit(","))),
             ),
@@ -310,7 +314,7 @@ export const metagrammar: Grammar<string, MetagrammarDoc> = {
                     "regex",
                     "call",
                 ].map((name) => rule(name)),
-                ...["string", "name"].map((name) => seq(rule(name))),
+                ...["string", "number", "name"].map((name) => seq(rule(name))),
             ),
         ),
     ),

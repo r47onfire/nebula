@@ -159,9 +159,8 @@ export const convert = (
             }
             return regexLiteral(raw.slice(1, i), raw.slice(i + 1));
         }
-        case "depth": {
-            const value = Number(leafText(children[0]!));
-            return hasLeaf(node, "-") ? -value : value;
+        case "number": {
+            return parseInt(leafText(children[0]!));
         }
         case "cut":
             return children.length === 0 ? cut(1) : cut(child(0));
