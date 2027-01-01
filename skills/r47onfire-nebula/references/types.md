@@ -61,6 +61,11 @@ together in the `opDefs` table below.
 { [O in GrammarOp]: CombinatorBase & { op: O } & OpNodeShapes<R, P>[O] }[GrammarOp] & { ___rules_nonexistent_at_runtime?: R; ___params_nonexistent_at_runtime?: P }
 ```
 
+### `AnyCombinator`
+```ts
+GrammarCombinator<any, any>
+```
+
 ### `ParamBinding`
 One argument binding of a parameterized rule invocation: the argument
 combinator, plus the parameter scope in effect where the argument was
@@ -111,12 +116,12 @@ DynBindingFrame | undefined
 The definition of one grammar operation: how its nodes are created (`create`,
 also exported as the operation's factory function), how they are parsed
 (`call`), which of their fields feed the combinator hash (`hashFields`), and
-how they are rendered for debugging (`describe`). Keeping all four together
-in this table is what lets the parser's dispatcher, the hash function, and
-the debug renderer stay generic over operations. This is the loose common
-shape of a definition; each entry in opDefs is more precise (its
-`call` and `describe` are typed against the exact node shape its own `create`
-returns).
+how they are rendered in canonical metagrammar syntax (`describe`, see
+describeCombinator). Keeping all four together in this table is what
+lets the parser's dispatcher, the hash function, and the canonical renderer
+stay generic over operations. This is the loose common shape of a definition;
+each entry in opDefs is more precise (its `call` and `describe` are
+typed against the exact node shape its own `create` returns).
 **Properties:**
 - `create: (args: any[]) => N`
 - `call: (ctx: OpContext<any>, node: N, path: string, i: number, locals: Locals<any>, dynamics: Dynamics) => CSTNode<any> | MatchFail`
@@ -195,6 +200,13 @@ cut bookkeeping. Provided by `parseToCST`; see there for what each one does.
 - `grammar: Grammar<R>`
 - `collector: CompletionCollector` (optional) — Present only during a truncated (completion) parse.
 
+## cst
+
+### `Node`
+```ts
+CSTNode<any>
+```
+
 ## grammar
 
 ### `GrammarEntry`
@@ -221,6 +233,13 @@ Readonly<Record<R, GrammarEntry<R, M>>>
 ### `ParameterizedRule`
 Inside the body, param evaluates the combinator that was passed for
 that parameter at the call site (in the call site's scope).
+
+## metagrammar
+
+### `MetagrammarDoc`
+Metadata carried by metagrammar entries.
+**Properties:**
+- `doc: string`
 
 ## parseToCST
 

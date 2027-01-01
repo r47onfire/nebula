@@ -5,6 +5,7 @@ export * from "./context";
 export * from "./cst";
 export * from "./errors";
 export * from "./grammar";
+export * from "./metagrammar";
 export * from "./parseToCST";
 export * from "./patch";
 export * from "./span";

@@ -23,3 +23,34 @@ first type argument; it defaults to `unknown`, which allows no extra fields.
 ```ts
 const defineGrammar: (grammar: G) => Grammar<keyof G & string, M>
 ```
+
+## metagrammar
+
+### `metagrammar`
+The metagrammar: a grammar for combinator syntax, stored here in Nebula so
+every consumer shares one definition. describeCombinator emits its
+canonical form, and parsing that form back with this grammar (plus
+metagrammarCSTToCombinator) yields exactly the combinator described.
+
+The rules reference four host rules they do not define -- `blank`,
+`blank_required`, `name`, `string`, and `number` -- so the metagrammar is a
+grammar fragment: spread it into a host grammar (renaming its own rules first
+with renameGrammar, e.g. with an `mg_` prefix, to avoid conflicts)
+and those references resolve against the host. parseCombinator
+supplies standalone definitions of the host rules for direct use.
+
+Syntax (D is a child combinator; this is the canonical form
+describeCombinator emits):
+
+    "x"                     lit, a JSON string
+    /src/flags              regex literal (also regex(/src/flags) and
+                            regex("src", "flags") / regex("src"))
+    %tag="a"/"b"            keyword, options joined by / with no blanks;
+                            %tag= is zero options
+    ~tag="sym"              opsym
+    ;(D)  &gt;(D)  &lt;(D)        ignored, donate, adopt
+    &lt;name&gt;  &lt;name(D, D)&gt;    rule reference, with argument combinators
+    $name  $name:(D)        param, with optional default
+```ts
+const metagrammar: Grammar<string, MetagrammarDoc>
+```

@@ -1,6 +1,8 @@
-import { id } from "lib0/function";
+import { id, isArray } from "lib0/function";
+import { freeze, keys } from "lib0/object";
 import { GrammarCombinator } from "./combinator";
 import { param } from "./combinatorFactory";
+import { walkCombinator } from "./walk/combinator";
 
 /**
  * One rule of a {@link Grammar}: the rule's definition, plus -- for a
@@ -57,4 +59,53 @@ export type NonParameterizedRule<R extends string, M = unknown> = {
 export type ParameterizedRule<R extends string, P extends string> = {
     def: GrammarCombinator<R, P>;
     params: readonly P[];
+};
+
+/**
+ * Rename every rule of a grammar with `rename`, returning a new grammar.
+ * References to the grammar's own rules are renamed to match; references to
+ * rules the grammar does not define are left untouched, so a grammar fragment
+ * designed to be spread into a host grammar (referencing host rules such as
+ * `blank` or `expr`) keeps resolving those against the host. Entry metadata and
+ * parameter names are preserved.
+ */
+export const renameGrammar = <R extends string, M = unknown>(
+    grammar: Grammar<R, M>,
+    rename: (name: R) => string,
+): Grammar<string, M> => {
+    const own = new Set<string>(keys(grammar));
+    const renamingTable = new Map<string, string>(
+        [...own].map((name) => [name, rename(name as R)]),
+    );
+    const renameCombinator = (
+        node: GrammarCombinator<any, any>,
+    ): GrammarCombinator<any, any> =>
+        walkCombinator<any, void, any, any>(node, undefined, {
+            leaf: (n, field, _action, value) =>
+                n.op === "rule" && field === "name" && own.has(value as string)
+                    ? renamingTable.get(value as string)!
+                    : value,
+            fold: (fields, n) => {
+                const out: Record<string, unknown> = { ...(n as object) };
+                const seen = new Set<string>();
+                for (const [field, , value] of fields) {
+                    if (isArray((n as any)[field])) {
+                        if (!seen.has(field)) {
+                            out[field] = [];
+                            seen.add(field);
+                        }
+                        (out[field] as unknown[]).push(value);
+                    } else {
+                        out[field] = value;
+                    }
+                }
+                return freeze(out) as unknown as GrammarCombinator<any, any>;
+            },
+        });
+    return Object.fromEntries(
+        Object.entries(grammar).map(([name, entry]) => [
+            renamingTable.get(name)!,
+            { ...(entry as object), def: renameCombinator((entry as any).def) },
+        ]),
+    ) as Grammar<string, M>;
 };

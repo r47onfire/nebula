@@ -40,3 +40,5 @@ export class CSTNode<T> {
         freeze(this);
     }
 }
+
+export type Node = CSTNode<any>;

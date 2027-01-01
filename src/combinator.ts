@@ -101,6 +101,8 @@ export type GrammarCombinator<R extends string, P extends string> = {
     readonly ___params_nonexistent_at_runtime?: P;
 };
 
+export type AnyCombinator = GrammarCombinator<any, any>;
+
 /**
  * The memo path of a parameterized rule invocation names the instance by the
  * rule name plus the interned ids of its resolved arguments (see
@@ -217,12 +219,12 @@ export enum MixAction {
  * The definition of one grammar operation: how its nodes are created (`create`,
  * also exported as the operation's factory function), how they are parsed
  * (`call`), which of their fields feed the combinator hash (`hashFields`), and
- * how they are rendered for debugging (`describe`). Keeping all four together
- * in this table is what lets the parser's dispatcher, the hash function, and
- * the debug renderer stay generic over operations. This is the loose common
- * shape of a definition; each entry in {@link opDefs} is more precise (its
- * `call` and `describe` are typed against the exact node shape its own `create`
- * returns).
+ * how they are rendered in canonical metagrammar syntax (`describe`, see
+ * {@link describeCombinator}). Keeping all four together in this table is what
+ * lets the parser's dispatcher, the hash function, and the canonical renderer
+ * stay generic over operations. This is the loose common shape of a definition;
+ * each entry in {@link opDefs} is more precise (its `call` and `describe` are
+ * typed against the exact node shape its own `create` returns).
  */
 export interface GrammarOpDef<N> {
     create: (...args: any[]) => N;
@@ -359,6 +361,59 @@ export type OpDefs = {
     [O in GrammarOp]: GrammarOpDef<OpNodeShapes<any, any>[O]>;
 };
 
+/**
+ * A name or tag in canonical metagrammar syntax (see
+ * {@link describeCombinator}): bare when it is identifier-shaped (an ASCII
+ * approximation of XID), otherwise a JSON string, so any name round-trips
+ * unambiguously.
+ */
+const describeName = (name: string): string =>
+    /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : stringify(name);
+
+/** A child combinator parenthesized: `(D)`. */
+const parenthesize = (child: GrammarCombinator<any, any>): string =>
+    "(" + describeCombinator(child) + ")";
+
+/**
+ * A sequence in canonical metagrammar syntax: space-separated `(D D D)`. The
+ * empty and single-item forms keep a comma -- `(,)` and `(D,)` -- since `()` is
+ * nothing and `(D)` is just a parenthesized child.
+ */
+const describeSequence = (
+    items: readonly GrammarCombinator<any, any>[],
+): string =>
+    items.length === 0
+        ? "(,)"
+        : items.length === 1
+          ? "(" + describeCombinator(items[0]!) + ",)"
+          : "(" + items.map((item) => describeCombinator(item)).join(" ") + ")";
+
+/**
+ * One branch of an alternative, one item of a repeat, or one rule argument: a
+ * plain sequence is written bare, space-separated (`a b c`), since the
+ * surrounding `|`, `,`, or `)` already delimits it. That is what makes the
+ * repeat-of-sequences form `(a b c, d, e)+`.
+ */
+const describeBranch = (child: GrammarCombinator<any, any>): string =>
+    child.op === "sequence" &&
+    child.separator === undefined &&
+    child.items.length >= 2
+        ? child.items.map((item) => describeCombinator(item)).join(" ")
+        : describeCombinator(child);
+
+/**
+ * A regex literal in canonical metagrammar syntax: `/src/flags` when that
+ * spelling is unambiguous (nonempty source with no unescaped `/` or line break,
+ * and only ordinary flag letters; `//` is the metagrammar's `if` separator),
+ * otherwise `regex("src", "flags")`.
+ */
+const describeRegex = (source: string, flags: string): string =>
+    source.length > 0 &&
+    /^([^\/\\\n\r]|\\.)*$/.test(source) &&
+    /^[dgimsuvy]*$/.test(flags) // cSpell: ignore dgimsuvy
+        ? "/" + source + "/" + flags
+        : "regex(" + stringify(source) + ", " + stringify(flags) + ")";
+
 /** The definition of every grammar operation, keyed by its `op`. */
 export const opDefs = {
     // ---------------------------------------------------------------------------
@@ -412,7 +467,7 @@ export const opDefs = {
             (isArray(node.pattern) && node.pattern[0] === payload),
         describe: ({ pattern }) =>
             isArray(pattern)
-                ? "/" + pattern[0] + "/" + pattern[1]
+                ? describeRegex(pattern[0], pattern[1])
                 : stringify(pattern),
     },
 
@@ -452,7 +507,11 @@ export const opDefs = {
             ["options", MixAction.StringArray],
         ],
         matchesPayload: (node, payload) => node.options.includes(payload),
-        describe: ({ tag, options }) => "%" + tag + "=" + options.join("/"),
+        describe: ({ tag, options }) =>
+            "%" +
+            describeName(tag) +
+            "=" +
+            options.map((option) => stringify(option)).join("/"),
     },
 
     // ---------------------------------------------------------------------------
@@ -506,7 +565,8 @@ export const opDefs = {
             ["tag", MixAction.Tag],
         ],
         matchesPayload: (node, payload) => node.sym === payload,
-        describe: ({ tag, sym }) => "~" + tag + "=" + stringify(sym),
+        describe: ({ tag, sym }) =>
+            "~" + describeName(tag) + "=" + stringify(sym),
     },
 
     // ---------------------------------------------------------------------------
@@ -522,7 +582,7 @@ export const opDefs = {
         },
         hashFields: [["child", MixAction.Child]],
         head: (node, recurse) => recurse(node.child),
-        describe: ({ child }) => ";" + describeCombinator(child),
+        describe: ({ child }) => ";" + parenthesize(child),
     },
 
     // ---------------------------------------------------------------------------
@@ -541,7 +601,7 @@ export const opDefs = {
         },
         hashFields: [["child", MixAction.Child]],
         head: (node, recurse) => recurse(node.child),
-        describe: ({ child }) => describeCombinator(child),
+        describe: ({ child }) => ">" + parenthesize(child),
     },
 
     adopt: {
@@ -614,7 +674,7 @@ export const opDefs = {
         },
         hashFields: [["child", MixAction.Child]],
         head: (node, recurse) => recurse(node.child),
-        describe: ({ child }) => describeCombinator(child),
+        describe: ({ child }) => "<" + parenthesize(child),
     },
 
     // ---------------------------------------------------------------------------
@@ -686,11 +746,9 @@ export const opDefs = {
         ],
         describe: ({ name, args }) =>
             "<" +
-            name +
+            describeName(name) +
             (args.length
-                ? "(" +
-                  args.map((arg) => describeCombinator(arg)).join(", ") +
-                  ")"
+                ? "(" + args.map((arg) => describeBranch(arg)).join(", ") + ")"
                 : "") +
             ">",
     },
@@ -737,8 +795,10 @@ export const opDefs = {
         ],
         describe: ({ name, default: defaultValue }) =>
             "$" +
-            name +
-            (defaultValue ? ":" + describeCombinator(defaultValue) : ""),
+            describeName(name) +
+            (defaultValue !== undefined
+                ? ":" + parenthesize(defaultValue)
+                : ""),
     },
 
     // ---------------------------------------------------------------------------
@@ -785,8 +845,10 @@ export const opDefs = {
         ],
         describe: ({ name, default: defaultValue }) =>
             "@" +
-            name +
-            (defaultValue ? ":" + describeCombinator(defaultValue) : ""),
+            describeName(name) +
+            (defaultValue !== undefined
+                ? ":" + parenthesize(defaultValue)
+                : ""),
     },
 
     // ---------------------------------------------------------------------------
@@ -823,7 +885,7 @@ export const opDefs = {
                 locals,
                 next: dynamics,
                 bindings: sorted,
-                key: JSON.stringify(sorted),
+                key: stringify(sorted),
             };
             return ctx.applyRule(path + "/b", body, i, locals, frame);
         },
@@ -836,11 +898,11 @@ export const opDefs = {
         head: (node, recurse) => recurse(node.body),
         describe: ({ name, value, extend, body }) =>
             (extend ? "&+" : "&") +
-            name +
+            describeName(name) +
             "=" +
-            describeCombinator(value) +
-            "-" +
-            describeCombinator(body),
+            parenthesize(value) +
+            "->" +
+            parenthesize(body),
     },
 
     // ---------------------------------------------------------------------------
@@ -927,9 +989,8 @@ export const opDefs = {
             return node as GrammarCombinator<any, any>;
         },
         describe: ({ items, separator }) =>
-            (separator ? describeCombinator(separator) + ".@(" : "(") +
-            items.map((c) => describeCombinator(c)).join(" ") +
-            ")",
+            (separator !== undefined ? parenthesize(separator) + "@" : "") +
+            describeSequence(items),
     },
 
     // ---------------------------------------------------------------------------
@@ -1009,14 +1070,17 @@ export const opDefs = {
             ["options", MixAction.Children],
             ["first", MixAction.Boolean],
         ],
-        describe: ({ options, first }) =>
-            options.length === 0
-                ? "(|)"
+        describe: ({ options, first }) => {
+            const bar = first ? "||" : "|";
+            return options.length === 0
+                ? "(" + bar + ")"
                 : "(" +
-                  options
-                      .map((c) => describeCombinator(c))
-                      .join(first ? " || " : " | ") +
-                  ")",
+                      options
+                          .map((c) => describeBranch(c))
+                          .join(" " + bar + " ") +
+                      (options.length === 1 ? " " + bar : "") +
+                      ")";
+        },
     },
 
     // ---------------------------------------------------------------------------
@@ -1034,7 +1098,7 @@ export const opDefs = {
                 : cst;
         },
         hashFields: [["child", MixAction.Child]],
-        describe: ({ child }) => describeCombinator(child) + "?",
+        describe: ({ child }) => parenthesize(child) + "?",
     },
 
     // ---------------------------------------------------------------------------
@@ -1128,8 +1192,12 @@ export const opDefs = {
                 ? recurse(node.items[0]!)
                 : (node as GrammarCombinator<any, any>),
         describe: ({ items, required }) =>
-            items.map((c) => describeCombinator(c)).join("") +
-            (required ? "+" : "*"),
+            (items.length === 1
+                ? parenthesize(items[0]!)
+                : "(" +
+                  items.map((item) => describeBranch(item)).join(", ") +
+                  (items.length === 0 ? "," : "") +
+                  ")") + (required ? "+" : "*"),
     },
 
     // ---------------------------------------------------------------------------
@@ -1275,9 +1343,9 @@ export const opDefs = {
         ],
         head: (node, recurse) => recurse(node.element),
         describe: ({ element, joiner, require2, trailing }) =>
-            describeCombinator(joiner) +
+            parenthesize(joiner) +
             "." +
-            describeCombinator(element) +
+            parenthesize(element) +
             "+" +
             (require2 ? "2" : "") +
             (trailing ? "t" : ""),
@@ -1314,13 +1382,13 @@ export const opDefs = {
             ["ifTrue", MixAction.Child],
             ["ifFalse", MixAction.Child],
         ],
-        describe: ({ condition, ifTrue: if_true, ifFalse: if_false }) =>
-            "(?(" +
-            describeCombinator(condition) +
-            ") " +
-            describeCombinator(if_true) +
+        describe: ({ condition, ifTrue, ifFalse }) =>
+            "(?" +
+            parenthesize(condition) +
+            " " +
+            parenthesize(ifTrue) +
             " // " +
-            describeCombinator(if_false) +
+            parenthesize(ifFalse) +
             ")",
     },
 
@@ -1345,7 +1413,7 @@ export const opDefs = {
         ],
         head: (node, recurse) => recurse(node.child),
         describe: ({ tag, child }) =>
-            "#" + tag + "=" + describeCombinator(child),
+            "#" + describeName(tag) + "=" + parenthesize(child),
     },
 
     // ---------------------------------------------------------------------------
@@ -1358,7 +1426,7 @@ export const opDefs = {
             return new CSTNode(ctx.createSpan(i, i), null, [], true);
         },
         hashFields: [["depth", MixAction.Number]],
-        describe: ({ depth }) => "!" + depth,
+        describe: ({ depth }) => "!" + String(depth),
     },
 
     // ---------------------------------------------------------------------------
@@ -1381,7 +1449,7 @@ export const opDefs = {
             ["child", MixAction.Child],
         ],
         describe: ({ positive, child }) =>
-            "(?" + (positive ? "=" : "!") + describeCombinator(child) + ")",
+            "(?" + (positive ? "=" : "!") + parenthesize(child) + ")",
     },
 
     // ---------------------------------------------------------------------------
@@ -1446,7 +1514,7 @@ export const opDefs = {
         },
         hashFields: [["child", MixAction.Child]],
         head: (node, recurse) => recurse(node.child),
-        describe: ({ child }) => "[" + describeCombinator(child) + "]",
+        describe: ({ child }) => "[" + parenthesize(child) + "]",
     },
 
     // ---------------------------------------------------------------------------
@@ -1464,8 +1532,12 @@ export const opDefs = {
 } satisfies OpDefs;
 
 /**
- * Renders a combinator in a compact PEG-like notation, via its operation's
- * `describe` in {@link opDefs}; for debugging grammars.
+ * Renders a combinator in canonical Backolon metagrammar syntax, via its
+ * operation's `describe` in {@link opDefs}. The output is unambiguous -- every
+ * flag is shown and children are parenthesized (extraneous parentheses
+ * included) -- so it round-trips: parsing it with the metagrammar
+ * (`grammar.bk`, which implements the same syntax) yields an equivalent
+ * combinator.
  */
 export const describeCombinator = (
     node: GrammarCombinator<any, any>,

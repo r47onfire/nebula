@@ -3,8 +3,12 @@
 ## combinator
 
 ### `describeCombinator`
-Renders a combinator in a compact PEG-like notation, via its operation's
-`describe` in opDefs; for debugging grammars.
+Renders a combinator in canonical Backolon metagrammar syntax, via its
+operation's `describe` in opDefs. The output is unambiguous -- every
+flag is shown and children are parenthesized (extraneous parentheses
+included) -- so it round-trips: parsing it with the metagrammar
+(`grammar.bk`, which implements the same syntax) yields an equivalent
+combinator.
 ```ts
 describeCombinator(node: GrammarCombinator<any, any>): string
 ```

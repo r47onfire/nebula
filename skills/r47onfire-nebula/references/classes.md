@@ -24,6 +24,15 @@ pre-processing step.
 - `errorExpected: GrammarCombinator<any, any>` (optional) — If set, it means this node is a fallback recovery node that should be
 translated into a lazy syntax error.
 
+## metagrammar
+
+### `MetagrammarError`
+A metagrammar syntax or conversion error.
+*extends `Error`*
+```ts
+constructor(message: string): MetagrammarError
+```
+
 ## parseToCST
 
 ### `MatchFail`

@@ -8,15 +8,17 @@ name: r47onfire-nebula
 
 Packrat parser engine with left-recursion support, producing a round-trippable CST.
 
+## See Also
+
+- **r47onfire-game-math** (`node_modules/@r47onfire/game-math/skills/r47onfire-game-math`) — Math, physics, circuits and data structures for games and simulations.
+
 ## Configuration
 
-**ParseOptions** — Bounds on the work one parse may do, so that a pathological input (or a
-pathological grammar) fails with a PathologicalError instead of eating
-all your RAM. (2 options — see references/config.md)
+2 configuration interfaces — see references/config.md for details.
 
 ## Quick Reference
 
-91 exports (48 functions, 10 classes, 30 types, 1 enums, 2 constants) — see references/ for full API.
+99 exports (51 functions, 11 classes, 33 types, 1 enums, 3 constants) — see references/ for full API.
 
 ## Documentation
 

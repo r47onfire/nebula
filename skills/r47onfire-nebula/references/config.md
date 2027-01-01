@@ -1,5 +1,20 @@
 # Configuration
 
+## MetagrammarOptions
+
+Options for metagrammarCSTToCombinator and parseCombinator.
+
+### Properties
+
+#### stringValue
+
+Value of a host string node, when the host's string rule produces
+something the default decoder cannot handle (e.g. Backolon rich strings
+with interpolation, which must be evaluated). Return undefined to fall
+through to the default decoder.
+
+**Type:** `(node: Node) => string | undefined`
+
 ## ParseOptions
 
 Bounds on the work one parse may do, so that a pathological input (or a
